@@ -93,12 +93,13 @@ export default function RespondToRequestPage() {
       // Separate, best-effort read so a problem here never blocks the page load.
       const { data: verificationRow, error: verificationError } = await supabase
         .from("profiles")
-        .select("verification_status, verified_until")
+        .select("verification_status, verified_until, is_demo")
         .eq("id", user.id)
         .maybeSingle();
 
       if (!verificationError && verificationRow) {
-        setNeedsVerification(!isVerifiedNow(verificationRow));
+        // The sample shop's barbers answer its made-up requests without verification.
+        setNeedsVerification(!verificationRow.is_demo && !isVerifiedNow(verificationRow));
       }
 
       const kind = accountKind(profile.role);

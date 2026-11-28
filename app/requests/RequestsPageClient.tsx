@@ -268,6 +268,7 @@ type ProfileRow = {
   banner_url?: string | null;
   location_lat?: number | null;
   location_lng?: number | null;
+  is_demo?: boolean | null;
 };
 
 function normalizeRole(role: string | null | undefined) {
@@ -969,7 +970,7 @@ export default function RequestsPageClient({ initialData, initialUserLocation }:
 
       const { data: profile, error: profileError } = await supabase
         .from("profiles")
-        .select("role, professional_type, professional_types, service_modes, full_name, avatar_url, banner_url, location_lat, location_lng")
+        .select("role, professional_type, professional_types, service_modes, full_name, avatar_url, banner_url, location_lat, location_lng, is_demo")
         .eq("id", user.id)
         .single();
 

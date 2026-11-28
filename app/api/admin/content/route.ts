@@ -54,6 +54,14 @@ export async function GET(req: Request) {
     .order("created_at", { ascending: false })
     .limit(50);
 
+  // The sample shop's made-up activity would bury the real thing.
+  if (type === "requests") {
+    query = query.eq("is_demo", false);
+  } else if (type === "bookings") {
+    const { data: sample } = await service.from("profiles").select("id").eq("is_demo", true);
+    if (sample?.length) query = query.not("customer_id", "in", `(${sample.map((p) => p.id).join(",")})`);
+  }
+
   if (q && type === "requests") {
     query = query.or(`title.ilike.%${q}%,description.ilike.%${q}%`);
   } else if (q && type === "reviews") {

@@ -4,6 +4,7 @@ import { sendSmsToProfileIfOptedIn } from "@/app/lib/sms";
 import { sendPushToUser } from "@/app/lib/push";
 import { getAuthenticatedUser, getServiceSupabase } from "@/app/lib/serverSupabase";
 import { getSiteUrl } from "@/app/lib/siteUrl";
+import { demoBookingFromOffer } from "@/app/lib/demoShop";
 
 type EmailProfile = {
   id: string;
@@ -131,6 +132,56 @@ export async function POST(req: Request) {
 
     if (requestError || !requestData) {
       return NextResponse.json({ error: "Request not found" }, { status: 404 });
+    }
+
+    // The sample shop: its made-up client says yes right away, so the visit
+    // shows on the calendar. Nobody is emailed, texted or charged.
+    if (requestData.is_demo) {
+      const [{ data: pro }, { data: client }] = await Promise.all([
+        supabase.from("profiles").select("is_demo, studio_id, formatted_address, location_lat, location_lng").eq("id", offer.professional_id).maybeSingle(),
+        supabase.from("profiles").select("is_demo").eq("id", requestData.client_id).maybeSingle(),
+      ]);
+      const { data: studio } = pro?.studio_id
+        ? await supabase.from("studios").select("id, is_demo").eq("id", pro.studio_id).maybeSingle()
+        : { data: null };
+      // Every part of it has to be the sample shop's.
+      if (!pro?.is_demo || !client?.is_demo || !studio?.is_demo || offer.status !== "pending") {
+        return NextResponse.json({ error: "This request is not available." }, { status: 403 });
+      }
+      const now = new Date().toISOString();
+      const booking = demoBookingFromOffer({ offer, request: requestData, studioId: studio.id, nowIso: now, place: pro });
+      if (!booking) return NextResponse.json({ ok: true, demo: true, booked: false });
+
+      // Claim the request first, so a repeated call can't book it twice.
+      const { data: claimed } = await supabase
+        .from("service_requests")
+        .update({
+          status: "accepted",
+          accepted_professional_id: offer.professional_id,
+          scheduled_date: booking.booking_date,
+          scheduled_start_time: booking.start_time,
+          scheduled_end_time: booking.end_time,
+        })
+        .eq("id", requestData.id)
+        .eq("status", "open")
+        .select("id");
+      if (!claimed?.length) return NextResponse.json({ ok: true, demo: true, booked: false });
+
+      const { data: created, error: bookingError } = await supabase.from("bookings").insert(booking).select("id").single();
+      if (bookingError || !created) {
+        await supabase.from("service_requests").update({ status: "open", accepted_professional_id: null, scheduled_date: null, scheduled_start_time: null, scheduled_end_time: null }).eq("id", requestData.id);
+        return NextResponse.json({ error: bookingError?.message || "Could not book it." }, { status: 500 });
+      }
+      await supabase.from("request_offers").update({ status: "accepted", responded_at: now }).eq("id", offer.id);
+      await supabase.from("notifications").insert({
+        user_id: offer.professional_id,
+        request_id: requestData.id,
+        booking_id: created.id,
+        is_read: false,
+        type: "booking_confirmed",
+        title: `Booked: ${booking.service_name}, ${booking.booking_date} at ${booking.start_time}`,
+      });
+      return NextResponse.json({ ok: true, demo: true, booked: true, bookingId: created.id });
     }
 
     const customer = await getEmailProfile(supabase, requestData.client_id);

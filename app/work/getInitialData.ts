@@ -222,7 +222,7 @@ export async function getInitialWorkData(): Promise<WorkInitialResult> {
   try {
     const { data: profileData, error: profileError } = await supabase
       .from("profiles")
-      .select("id, email, full_name, role, avatar_url, professional_type, professional_types, service_modes")
+      .select("id, email, full_name, role, avatar_url, professional_type, professional_types, service_modes, is_demo")
       .eq("id", user.id)
       .single();
 

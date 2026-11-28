@@ -47,6 +47,7 @@ type RequestRow = {
   area_lng?: number | null;
   location_lat?: number | null;
   location_lng?: number | null;
+  is_demo?: boolean | null;
 };
 
 async function loadTeam(supabase: ReturnType<typeof getServiceSupabase>, studioId: string) {
@@ -58,7 +59,7 @@ async function loadTeam(supabase: ReturnType<typeof getServiceSupabase>, studioI
   if (!ids.length) return [] as TeamPro[];
   const { data } = await supabase
     .from("profiles")
-    .select("id, full_name, role, professional_type, professional_types, service_modes, location_lat, location_lng, service_radius_km")
+    .select("id, full_name, role, professional_type, professional_types, service_modes, location_lat, location_lng, service_radius_km, is_demo")
     .in("id", ids);
   return ((data || []) as (TeamPro & { role: string | null })[]).filter((p) => !!p.role && p.role !== "shop" && p.role !== "customer");
 }
@@ -71,8 +72,6 @@ export async function GET(req: Request) {
     const supabase = getServiceSupabase();
     const ctx = await getStudioForUser(supabase, user.id);
     if (!ctx) return NextResponse.json({ error: "You're not on a studio's team." }, { status: 404 });
-    // The sample shop never sees real clients' requests.
-    if ((ctx.studio as { is_demo?: boolean }).is_demo) return NextResponse.json({ requests: [], teamSize: 0 });
 
     const [allTeam, place] = await Promise.all([loadTeam(supabase, ctx.studio.id), getStudioPlace(supabase, ctx.studio.id)]);
     const team = ctx.canManage ? allTeam : allTeam.filter((p) => p.id === user.id);
@@ -87,12 +86,17 @@ export async function GET(req: Request) {
       .order("created_at", { ascending: false })
       .limit(300);
     // Only requests where the client chose to come to a shop.
-    const requests = ((rows || []) as RequestRow[]).filter(wantsShopVisit);
+    const requests = ((rows || []) as RequestRow[]).filter(
+      // The sample shop sees only its made-up requests; real shops never do.
+      (r) => wantsShopVisit(r) && !!r.is_demo === !!(ctx.studio as { is_demo?: boolean }).is_demo
+    );
 
     const shopBase = place.lat !== null && place.lng !== null ? { location_lat: place.lat, location_lng: place.lng } : null;
 
     const matched = requests
       .map((r) => {
+        // requestMatchesProfessional also keeps the sample shop's made-up
+        // requests and real clients' requests apart, both ways.
         const matches = team.filter((p) => {
           if (!requestMatchesProfessional(r, p)) return false;
           // A pro without a base of their own works from the shop.
@@ -165,7 +169,6 @@ export async function POST(req: Request) {
     const supabase = getServiceSupabase();
     const ctx = await getStudioForUser(supabase, user.id);
     if (!ctx?.canManage) return NextResponse.json({ error: "Only owners and managers can pass requests." }, { status: 403 });
-    if ((ctx.studio as { is_demo?: boolean }).is_demo) return NextResponse.json({ error: "This is a sample shop." }, { status: 400 });
 
     const body = await req.json().catch(() => ({}));
     const requestId = typeof body?.requestId === "string" ? body.requestId : "";
@@ -177,6 +180,9 @@ export async function POST(req: Request) {
 
     const { data: request } = await supabase.from("service_requests").select("*").eq("id", requestId).maybeSingle<RequestRow>();
     if (!request || request.status !== "open") return NextResponse.json({ error: "That request isn't open anymore." }, { status: 409 });
+    if (!!request.is_demo !== !!(ctx.studio as { is_demo?: boolean }).is_demo) {
+      return NextResponse.json({ error: "This request is not available." }, { status: 400 });
+    }
     if (!wantsShopVisit(request)) return NextResponse.json({ error: "That client isn't looking for a shop visit." }, { status: 400 });
     if (!requestMatchesProfessional(request, pro)) {
       return NextResponse.json({ error: "That request isn't for their trade." }, { status: 400 });

@@ -426,7 +426,7 @@ async function requestsSection(c: Ctx) {
   // Requests in their trade and area they never answered, by service and day.
   const { data: open } = await c.db
     .from("service_requests")
-    .select("id, category, categories, title, target_profession, target_professions, preferred_professional_id, is_direct_rebook, area_lat, area_lng, location_lat, location_lng, created_at, client_id, status")
+    .select("id, category, categories, title, target_profession, target_professions, preferred_professional_id, is_direct_rebook, area_lat, area_lng, location_lat, location_lng, created_at, client_id, status, is_demo")
     .gte("created_at", sinceIso)
     .lt("created_at", untilIso)
     .limit(2000);

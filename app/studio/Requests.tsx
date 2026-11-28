@@ -162,7 +162,8 @@ export function RequestRow({ request: r, onChanged, compact = false }: { request
     r.professions.join(", "),
     r.distanceLabel || r.areaLabel,
     when ? `Wants ${when}` : null,
-    r.budget ? `Budget ${money(r.budget) || r.budget}` : null,
+    // Clients can type anything, like "$35–45": only a single amount is reformatted.
+    r.budget ? `Budget ${(/^\s*\$?\s*[\d,]+(\.\d+)?\s*$/.test(r.budget) && money(r.budget)) || r.budget}` : null,
   ].filter(Boolean);
 
   const status = r.offers.length

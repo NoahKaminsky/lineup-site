@@ -4,11 +4,17 @@
 //
 // It's a demo shop (studios.is_demo): reachable only by its link, labelled
 // "Sample shop", never bookable, and its barbers are left unverified so they
-// never show in Explore or get clients' requests. No reviews or bookings are
-// made up. Barbers have initials, not faces.
+// never show in Explore or get clients' requests. No reviews are made up;
+// bookings and requests are, only by `activity`. Barbers have initials.
 //
 //   create: node --env-file=.env.local [--env-file=.env.testdb.local] scripts/demo-shop.mts create [--live] <photo-dir>
 //   remove: node --env-file=.env.local [--env-file=.env.testdb.local] scripts/demo-shop.mts remove [--live]
+//   activity: ... scripts/demo-shop.mts activity [--live]
+//     Fills the sample shop with two weeks of past visits, this week's
+//     calendar, and fresh requests from made-up clients (demo.northline.client-*
+//     @example.com), replacing any from before. Run it again to refresh the
+//     dates before taking screenshots. Everything is marked is_demo: real
+//     pros never see these requests and the sample barbers never see real ones.
 //
 // The live database is touched only with --live. The owner's sign-in (to show
 // Studio in a pitch) is written to .env.demo.local, which git ignores; it is
@@ -19,6 +25,8 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ALL_GUIDE_KEYS } from "../app/lib/guideContent.ts";
+import { placeDemoRequests, planDemoWeek, seeded, type DemoBarber } from "../app/lib/demoShop.ts";
+import { platformFeeCentsFor, splitBookingPayment, BOOKING_DEPOSIT_PERCENT } from "../app/lib/commission.ts";
 
 const LIVE_REF = "rbsgsymjmptwczecgohb";
 const SLUG = "northline-barber-co";
@@ -87,6 +95,7 @@ async function remove() {
   }
   const users = await demoUsers();
   const ids = users.map((u) => u.id);
+  await clearActivity(studio?.id ?? null, ids);
   if (ids.length) {
     await db.from("professional_services").delete().in("professional_id", ids);
     await db.from("professional_availability").delete().in("professional_id", ids);
@@ -152,8 +161,10 @@ async function create(photoDir: string) {
         formatted_address: PLACE.address,
         location_lat: PLACE.lat,
         location_lng: PLACE.lng,
-        // Never verified: keeps them out of Explore, search and requests.
+        // Never verified: keeps them out of Explore and search.
         verification_status: "unverified",
+        // Sample side: they see only the sample shop's requests (see app/lib/demoShop.ts).
+        is_demo: true,
       })),
       { defaultToNull: false },
     ),
@@ -261,6 +272,237 @@ async function create(photoDir: string) {
   console.log(`✔ Sample shop ready: /shop/${SLUG} (${files.length} photos, ${BARBERS.length} barbers). Owner sign-in saved to .env.demo.local.`);
 }
 
+
+const CLIENTS = ["Jordan Reyes", "Marcus Bell", "Aiden Park", "Devon Hart", "Eli Santos", "Owen Fraser", "Nate Chen", "Kai Thompson", "Micah Bright", "Sam Iverson", "Theo Banks", "Paul Lavoie", "Rohan Mehta", "Derek Olson", "Finn Gallagher", "Marco Silva"];
+
+function winnipegToday() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Winnipeg", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+function plusDays(date: string, n: number) {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+// Everything the activity command makes; also run by `remove`.
+async function clearActivity(studioId: string | null, demoIds: string[]) {
+  if (studioId) {
+    await db.from("shop_appointments").delete().eq("studio_id", studioId);
+    await db.from("studio_request_passes").delete().eq("studio_id", studioId);
+  }
+  if (!demoIds.length) return;
+  const { data: reqs } = await db.from("service_requests").select("id").in("client_id", demoIds);
+  const reqIds = (reqs || []).map((r) => r.id as string);
+  await db.from("notifications").delete().in("user_id", demoIds);
+  await db.from("bookings").delete().in("customer_id", demoIds);
+  if (reqIds.length) {
+    await db.from("request_offers").delete().in("request_id", reqIds);
+    await db.from("service_requests").delete().in("id", reqIds);
+  }
+}
+
+async function activity() {
+  const studio = await must("studio", db.from("studios").select("id, is_demo, owner_id, hours, commission_percent").eq("slug", SLUG).maybeSingle());
+  if (!studio) fail("No sample shop yet. Run `create` first.");
+  if (!studio.is_demo) fail(`The shop at ${SLUG} isn't the sample shop; not touching it.`);
+
+  // The barbers, marked as the sample side.
+  const members = await must("team", db.from("studio_members").select("profile_id").eq("studio_id", studio.id).eq("status", "active"));
+  const barberIds = (members || []).map((m) => m.profile_id as string).filter(Boolean);
+  const barberProfiles = await must("barbers", db.from("profiles").select("id, email").in("id", barberIds));
+  if ((barberProfiles || []).some((p) => !String(p.email).startsWith("demo.northline."))) fail("A real account is on the sample shop's team; not touching it.");
+  await must("mark barbers", db.from("profiles").update({ is_demo: true }).in("id", barberIds));
+
+  // Made-up clients (example.com: no email ever reaches them; no phone, no push).
+  const existing = new Map((await demoUsers()).map((u) => [u.email, u.id]));
+  const clientIds: string[] = [];
+  const now = new Date().toISOString();
+  for (const [i, name] of CLIENTS.entries()) {
+    const email = EMAIL(`client-${i + 1}`);
+    let id = existing.get(email);
+    if (!id) {
+      const { data, error } = await db.auth.admin.createUser({ email, password: randomBytes(18).toString("base64url"), email_confirm: true, user_metadata: { full_name: name, demo: true } });
+      if (error || !data.user) fail(`createUser client-${i + 1}: ${error?.message}`);
+      id = data.user.id;
+    }
+    clientIds.push(id);
+  }
+  await must(
+    "clients",
+    db.from("profiles").upsert(
+      clientIds.map((id, i) => ({
+        id,
+        email: EMAIL(`client-${i + 1}`),
+        full_name: CLIENTS[i],
+        role: "customer",
+        is_demo: true,
+        terms_accepted: true,
+        terms_accepted_at: now,
+        privacy_accepted: true,
+        privacy_accepted_at: now,
+        marketing_consent: false,
+        email_request_notifications: false,
+        email_offer_notifications: false,
+        sms_notifications_enabled: false,
+        weekly_summary_opt_out: true,
+        weekly_push_opt_in: false,
+        time_zone: "America/Winnipeg",
+        city: "Winnipeg",
+      })),
+      { defaultToNull: false },
+    ),
+  );
+
+  await clearActivity(studio.id, [...clientIds, ...barberIds]);
+
+  // The calendar: two weeks done and paid, then this week.
+  const today = winnipegToday();
+  const hours = Object.fromEntries(Object.entries((studio.hours || {}) as Record<string, [string, string][]>).map(([d, w]) => [Number(d), w]));
+  const [services, availability] = await Promise.all([
+    must("services", db.from("professional_services").select("id, professional_id, service_name, price, duration_minutes").in("professional_id", barberIds).eq("is_active", true)),
+    must("hours", db.from("professional_availability").select("professional_id, day_of_week").in("professional_id", barberIds).eq("is_active", true)),
+  ]);
+  const barbers: DemoBarber[] = barberIds.map((id) => {
+    const works = new Set((availability || []).filter((a) => a.professional_id === id).map((a) => Number(a.day_of_week)));
+    return {
+      id,
+      daysOff: [0, 1, 2, 3, 4, 5, 6].filter((d) => !works.has(d)),
+      services: (services || [])
+        .filter((s) => s.professional_id === id)
+        .map((s) => ({ id: s.id as string, name: s.service_name as string, price: Number(s.price), minutes: Number(s.duration_minutes) })),
+    };
+  });
+  const slots = planDemoWeek({ from: plusDays(today, -14), to: plusDays(today, 6), today, hours, barbers });
+  const cut = Number(studio.commission_percent ?? 40);
+  const rand = seeded(Number(today.replaceAll("-", "")) + 7);
+  const online = slots.filter((s) => s.kind === "online");
+  const desk = slots.filter((s) => s.kind !== "online");
+
+  const busy: { id: string; date: string; start: string; end: string }[] = [];
+  const freeClient = (s: { date: string; start: string; end: string }) => {
+    const first = Math.floor(rand() * clientIds.length);
+    const order = clientIds.map((_, i) => clientIds[(first + i) % clientIds.length]);
+    const id = order.find((c) => !busy.some((b) => b.id === c && b.date === s.date && s.start < b.end && b.start < s.end)) || order[0];
+    busy.push({ id, date: s.date, start: s.start, end: s.end });
+    return id;
+  };
+  const bookingRows = online.map((s) => {
+    const cents = Math.round(s.service.price * 100);
+    const fee = platformFeeCentsFor({ amountCents: cents, source: "direct_booking", inLiveStudio: true, profile: { subscription_plan: "pro", subscription_status: "active" } });
+    const split = splitBookingPayment({ amountCents: cents, platformFeeCents: fee, depositPercent: BOOKING_DEPOSIT_PERCENT, studioCutPercent: cut });
+    // Nothing upcoming claims to be paid online, so cancelling never reaches Stripe.
+    const atShop = !s.done;
+    return {
+      professional_id: s.professionalId,
+      customer_id: freeClient(s),
+      studio_id: studio.id,
+      booking_date: s.date,
+      start_time: s.start,
+      end_time: s.end,
+      duration_minutes: s.service.minutes,
+      service_id: s.service.id,
+      service_name: s.service.name,
+      service_price: s.service.price,
+      status: s.done ? "completed" : "confirmed",
+      completed_at: s.done ? `${s.date}T${s.end}:00-06:00` : null,
+      source: "direct_booking",
+      came_from: "booking_link",
+      service_mode: "in_shop",
+      formatted_address: PLACE.address,
+      location_lat: PLACE.lat,
+      location_lng: PLACE.lng,
+      payment_status: atShop ? "pay_at_shop" : "paid",
+      total_amount_cents: cents,
+      // Shown as paid out; no Stripe money behind any of it.
+      platform_fee_cents: atShop ? null : fee,
+      studio_cut_cents: atShop ? 0 : split.studioCutCents,
+      professional_payout_cents: atShop ? null : split.professionalPayoutCents,
+      payout_status: s.done && !atShop ? "paid" : null,
+      reminder_24h_sent_at: now,
+      reminder_2h_sent_at: now,
+      reminder_dayof_sent_at: now,
+      completion_nudge_sent_at: now,
+      rebook_nudge_sent_at: now,
+    };
+  });
+  for (let i = 0; i < bookingRows.length; i += 200) await must("bookings", db.from("bookings").insert(bookingRows.slice(i, i + 200)));
+
+  const deskRows = desk.map((s) => ({
+    studio_id: studio.id,
+    professional_id: s.professionalId,
+    created_by: studio.owner_id,
+    kind: s.kind,
+    client_name: s.clientName,
+    service_name: s.service.name,
+    appointment_date: s.date,
+    start_time: s.start,
+    end_time: s.end,
+    price_cents: Math.round(s.service.price * 100),
+    shop_cut_cents: Math.round(s.service.price * cut),
+    status: s.done ? "completed" : "booked",
+    paid_with: s.done ? s.paidWith ?? "card" : null,
+    tip_cents: s.done ? s.tipCents ?? 0 : 0,
+  }));
+  for (let i = 0; i < deskRows.length; i += 200) await must("front desk", db.from("shop_appointments").insert(deskRows.slice(i, i + 200)));
+
+  // Fresh requests from made-up clients, waiting for an answer.
+  const ownerBarber = barbers.find((b) => b.id === studio.owner_id);
+  if (!ownerBarber) fail("The sample shop's owner isn't taking clients.");
+  const placed = placeDemoRequests({ today, hours, barber: ownerBarber, slots });
+  const requestRows = placed.map((r, i) => ({
+    client_id: clientIds[i % clientIds.length],
+    is_demo: true,
+    status: "open",
+    title: r.title,
+    description: r.description,
+    category: "haircut",
+    categories: ["haircut"],
+    target_profession: "barber",
+    target_professions: ["barber"],
+    service_mode: "in_shop",
+    service_modes: ["in_shop"],
+    budget: r.budget,
+    preferred_date: r.date,
+    preferred_start_time: r.time,
+    timing_flexibility: "flexible",
+    area_label: PLACE.area,
+    area_lat: PLACE.lat,
+    area_lng: PLACE.lng,
+    location: PLACE.area,
+    location_lat: PLACE.lat,
+    location_lng: PLACE.lng,
+    created_at: new Date(Date.now() - r.minutesAgo * 60_000).toISOString(),
+  }));
+  const requests = await must("requests", db.from("service_requests").insert(requestRows).select("id, title"));
+
+  // The owner already passed one to Theo, to show passing work along.
+  const theo = (barberProfiles || []).find((p) => p.email === EMAIL("theo"))?.id;
+  const passed = requests?.[3];
+  if (theo && passed) {
+    await must("pass", db.from("studio_request_passes").insert({ studio_id: studio.id, request_id: passed.id, professional_id: theo, passed_by: studio.owner_id }));
+  }
+  // New-request alerts for the team (in the app only).
+  await must(
+    "alerts",
+    db.from("notifications").insert(
+      (requests || []).flatMap((r, i) =>
+        barberIds.map((id) => ({
+          user_id: id,
+          request_id: r.id,
+          is_read: false,
+          type: id === theo && r.id === passed?.id ? "request_passed" : "request",
+          title: id === theo && r.id === passed?.id ? `Malik passed you a request: ${r.title}. Send an offer.` : r.title,
+          created_at: requestRows[i].created_at,
+        })),
+      ),
+    ),
+  );
+
+  const upcoming = slots.filter((s) => !s.done).length;
+  console.log(`✔ Sample shop activity for ${today}: ${upcoming} visits this week, ${slots.length - upcoming} past visits, ${requests?.length ?? 0} open requests.`);
+}
+
 if (cmd === "create") await create(args.filter((a) => !a.startsWith("--"))[1]);
 else if (cmd === "remove") await remove();
-else fail("Use `create <photo-dir>` or `remove`.");
+else if (cmd === "activity") await activity();
+else fail("Use `create <photo-dir>`, `activity` or `remove`.");
