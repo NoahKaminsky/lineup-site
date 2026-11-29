@@ -14,7 +14,9 @@ describe("site icons stay small", () => {
 });
 
 describe("landing videos stay light", () => {
-  it("the tour video is under 1.6 MB (it was 3 MB)", () => {
-    expect(statSync(join(process.cwd(), "public", "videos", "post-a-request.mp4")).size).toBeLessThan(1.6 * 1024 * 1024);
+  it("each app screenshot on the landing page is under 200 KB", () => {
+    for (const name of ["explore", "post-request", "offers", "payment", "pro-calendar"]) {
+      expect(statSync(join(process.cwd(), "public", "images", "app-screenshots", `${name}.webp`)).size, name).toBeLessThan(200 * 1024);
+    }
   });
 });
