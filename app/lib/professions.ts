@@ -63,6 +63,7 @@ type RequestLike = {
   service_modes?: string[] | null;
   is_direct_rebook?: boolean | null;
   preferred_professional_id?: string | null;
+  is_demo?: boolean | null;
 };
 
 // Which professions a request is for: the saved target list, or (for older
@@ -78,8 +79,12 @@ export function getRequestProfessions(request: RequestLike): string[] {
 // Should this professional see / be alerted to this request?
 export function requestMatchesProfessional(
   request: RequestLike,
-  professional: ProfessionalLike & { id?: string | null }
+  professional: ProfessionalLike & { id?: string | null; is_demo?: boolean | null }
 ) {
+  // The sample shop's requests are for its barbers only, and they never see
+  // real clients' requests (app/lib/demoShop.ts).
+  if (!!request.is_demo !== !!professional.is_demo) return false;
+
   // Sent to one specific pro: only they see it.
   if (request.is_direct_rebook || request.preferred_professional_id) {
     return !!professional.id && request.preferred_professional_id === professional.id;

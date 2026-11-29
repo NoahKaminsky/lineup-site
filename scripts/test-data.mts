@@ -380,9 +380,11 @@ async function seed() {
 
   // A regular (standing appointment). next_date is 4 weeks out so the daily
   // standing-appointments cron leaves it alone during the test window.
+  // On a weekday: the TEST pros don't work weekends.
+  const regularDay = [28, 29, 30].map(day).find((d) => ![0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay()))!;
   const standing = await must(
     "insert standing appointment",
-    db.from("standing_appointments").insert({ professional_id: id.master, customer_id: id.customer, service_id: svc("master"), service_name: "TEST Haircut", service_mode: "in_shop", start_time: "10:00", end_time: "10:45", interval_weeks: 4, next_date: day(28), reminded_for: day(28), status: "active", source_booking_id: completedMaster }).select("id").single(),
+    db.from("standing_appointments").insert({ professional_id: id.master, customer_id: id.customer, service_id: svc("master"), service_name: "TEST Haircut", service_mode: "in_shop", start_time: "10:00", end_time: "10:45", interval_weeks: 4, next_date: regularDay, reminded_for: regularDay, status: "active", source_booking_id: completedMaster }).select("id").single(),
   );
 
   // 8. A few Studio extras so Studio screens aren't empty
