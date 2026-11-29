@@ -33,23 +33,22 @@ const tourSteps = [
   {
     title: "Find a pro",
     body: "Browse beauty and grooming pros near you. Their work, prices and real reviews, before you commit.",
-    src: "/images/app-screenshots/01-browse.png",
+    src: "/images/app-screenshots/explore.webp",
   },
   {
     title: "Post your request",
     body: "Say what you want, where you want it done and when. Add reference photos so nobody has to guess.",
-    src: "/images/app-screenshots/00-post-request-poster.jpg",
-    video: "/videos/post-a-request.mp4",
+    src: "/images/app-screenshots/post-request.webp",
   },
   {
     title: "Offers line up",
     body: "Pros nearby answer with their price, their time and a message. Every offer side by side.",
-    src: "/images/app-screenshots/04-offers-compare.png",
+    src: "/images/app-screenshots/offers.webp",
   },
   {
     title: "Book, pay, chat",
     body: "Accept the one that fits, pay securely through Stripe and sort out the details in the app.",
-    src: "/images/app-screenshots/07-payment.png",
+    src: "/images/app-screenshots/payment.webp",
   },
 ];
 
@@ -324,17 +323,6 @@ export default function LandingPage() {
     steps.forEach((step) => observer.observe(step));
     return () => observer.disconnect();
   }, []);
-
-  // The tour's one clip plays only while its step is showing, never with
-  // Reduce Motion (the poster stands in).
-  useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    document.querySelectorAll<HTMLVideoElement>(".js-tour-video").forEach((video) => {
-      const visible = video.offsetParent !== null;
-      if (activeStep === 1 && visible) video.play().catch(() => {});
-      else video.pause();
-    });
-  }, [activeStep]);
 
   // All motion lives inside "no-preference": with Reduce Motion on nothing is
   // pinned, hidden or moved, and every section renders in its final state.
@@ -629,7 +617,7 @@ export default function LandingPage() {
 
           <div className="js-hero-phone js-veiled absolute bottom-[-24%] left-1/2 z-20 w-[min(220px,48vw)] -translate-x-1/2 lg:bottom-[-20%] lg:w-[min(268px,30vh)]">
             <PhoneFrame>
-              <Screen src="/images/app-screenshots/04-offers-compare.png" alt="Offers from nearby pros lined up in LineUp" sizes="(min-width: 1024px) 268px, 220px" priority />
+              <Screen src="/images/app-screenshots/offers.webp" alt="Offers from nearby pros lined up in LineUp" sizes="(min-width: 1024px) 268px, 220px" priority />
             </PhoneFrame>
           </div>
 
@@ -698,20 +686,7 @@ export default function LandingPage() {
               <li key={step.title} data-step={i} className="flex flex-col justify-center py-14 lg:min-h-[80vh] lg:py-0">
                 <div className="mx-auto mb-10 w-[220px] lg:hidden">
                   <PhoneFrame>
-                    {step.video ? (
-                      <video
-                        className="js-tour-video h-full w-full object-cover object-top"
-                        src={step.video}
-                        poster={step.src}
-                        muted
-                        loop
-                        playsInline
-                        preload="none"
-                        aria-label={step.title}
-                      />
-                    ) : (
-                      <Screen src={step.src} alt={step.title} sizes="220px" />
-                    )}
+                    <Screen src={step.src} alt={step.title} sizes="220px" />
                   </PhoneFrame>
                 </div>
                 <h3
@@ -736,34 +711,17 @@ export default function LandingPage() {
             <div className="sticky top-0 flex h-screen items-center justify-center">
               <div className="w-[min(290px,33vh)]">
                 <PhoneFrame>
-                  {tourSteps.map((step, i) =>
-                    step.video ? (
-                      <video
-                        key={step.title}
-                        className={`js-tour-video absolute inset-0 h-full w-full object-cover object-top transition-opacity duration-500 ${
-                          activeStep === i ? "opacity-100" : "opacity-0"
-                        }`}
-                        src={step.video}
-                        poster={step.src}
-                        muted
-                        loop
-                        playsInline
-                        preload="none"
-                        aria-hidden={activeStep !== i}
-                        aria-label={step.title}
-                      />
-                    ) : (
-                      <div
-                        key={step.title}
-                        aria-hidden={activeStep !== i}
-                        className={`absolute inset-0 transition-[opacity,transform] duration-500 ease-premium ${
-                          activeStep === i ? "scale-100 opacity-100" : "scale-[1.02] opacity-0"
-                        }`}
-                      >
-                        <Screen src={step.src} alt={activeStep === i ? step.title : ""} sizes="290px" />
-                      </div>
-                    )
-                  )}
+                  {tourSteps.map((step, i) => (
+                    <div
+                      key={step.title}
+                      aria-hidden={activeStep !== i}
+                      className={`absolute inset-0 transition-[opacity,transform] duration-500 ease-premium ${
+                        activeStep === i ? "scale-100 opacity-100" : "scale-[1.02] opacity-0"
+                      }`}
+                    >
+                      <Screen src={step.src} alt={activeStep === i ? step.title : ""} sizes="290px" />
+                    </div>
+                  ))}
                 </PhoneFrame>
               </div>
             </div>
@@ -882,7 +840,7 @@ export default function LandingPage() {
           <div className="mx-auto grid h-full max-w-7xl items-center gap-14 px-6 py-28 lg:grid-cols-12 lg:gap-10 lg:py-0">
             <div className="relative mx-auto w-[230px] lg:col-span-4 lg:col-start-2 lg:w-[min(290px,34vh)]">
               <PhoneFrame>
-                <Screen src="/images/app-screenshots/10-pro-calendar.png" alt="A pro's LineUp calendar" sizes="(min-width: 1024px) 290px, 230px" />
+                <Screen src="/images/app-screenshots/pro-calendar.webp" alt="A pro's LineUp calendar" sizes="(min-width: 1024px) 290px, 230px" />
               </PhoneFrame>
 
               {/* The visitor's own request, as the pro receives it. Lives
