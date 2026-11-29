@@ -1036,8 +1036,9 @@ function NewAppointmentForm({
         ) : null}
       </Field>
 
-      <div className="grid grid-cols-[1.3fr_1fr_0.8fr] gap-3">
-        <Field label="Date" htmlFor="na-date">
+      {/* Date and time boxes can't shrink to three across on a phone. */}
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,0.65fr)]">
+        <Field label="Date" htmlFor="na-date" className="col-span-2 sm:col-span-1">
           <input id="na-date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} className={fieldClass} />
         </Field>
         <Field label="Start" htmlFor="na-start">
