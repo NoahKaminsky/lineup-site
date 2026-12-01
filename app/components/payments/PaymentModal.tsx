@@ -5,6 +5,7 @@ import { getStripe } from "@/app/lib/stripeClient";
 import CheckoutForm from "./CheckoutForm";
 import TipStep, { formatTipMoney } from "./TipStep";
 import { useModalSheet } from "@/app/lib/useModalSheet";
+import BodyPortal from "@/app/components/BodyPortal";
 
 
 export default function PaymentModal({
@@ -28,7 +29,8 @@ export default function PaymentModal({
   const overlayRef = useModalSheet();
 
   return (
-    <div ref={overlayRef} role="dialog" aria-modal="true" className="lu-fade-in lu-sheet-overlay z-50 bg-ink/60">
+    <BodyPortal>
+    <div ref={overlayRef} role="dialog" aria-modal="true" className="lu-fade-in lu-sheet-overlay z-[70] bg-ink/60">
       {/* The overlay is the one scroller. The sheet sits at the bottom on phones
           and in the middle on wider screens; when it's taller than the screen
           (card form, keyboard open) you scroll the whole sheet. */}
@@ -88,5 +90,6 @@ export default function PaymentModal({
       </div>
       </div>
     </div>
+    </BodyPortal>
   );
 }

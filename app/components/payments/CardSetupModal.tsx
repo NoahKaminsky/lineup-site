@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { getStripe } from "@/app/lib/stripeClient";
 import { useModalSheet } from "@/app/lib/useModalSheet";
+import BodyPortal from "@/app/components/BodyPortal";
 
 // "Book now, pay at the shop": the client saves a card instead of paying.
 // It's only charged if they don't show up (the shop's no-show fee).
@@ -84,7 +85,8 @@ export default function CardSetupModal({
   const overlayRef = useModalSheet();
 
   return (
-    <div ref={overlayRef} role="dialog" aria-modal="true" className="lu-fade-in lu-sheet-overlay z-50 bg-ink/60">
+    <BodyPortal>
+    <div ref={overlayRef} role="dialog" aria-modal="true" className="lu-fade-in lu-sheet-overlay z-[70] bg-ink/60">
       {/* The overlay is the one scroller. The sheet sits at the bottom on phones
           and in the middle on wider screens; when it's taller than the screen
           (card form, keyboard open) you scroll the whole sheet. */}
@@ -127,5 +129,6 @@ export default function CardSetupModal({
       </div>
       </div>
     </div>
+    </BodyPortal>
   );
 }

@@ -3112,7 +3112,7 @@ export default function RequestDetailPage({ initialData }: RequestDetailPageClie
       
       {showPaymentModal && paymentClientSecret && selectedOfferForPayment ? createPortal(
         // Rendered on <body> so no parent stacking context can put it under the sticky navbar.
-        <div ref={paymentSheetRef} role="dialog" aria-modal="true" className="lu-fade-in lu-sheet-overlay z-50 bg-ink/60">
+        <div ref={paymentSheetRef} role="dialog" aria-modal="true" className="lu-fade-in lu-sheet-overlay z-[70] bg-ink/60">
           {/* The overlay scrolls, the page behind doesn't (see useModalSheet). */}
           <div className="flex min-h-full items-end justify-center p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:items-center sm:p-4">
           <div className="lu-dialog-in w-full max-w-lg rounded-panel bg-white p-6 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.3)]">
