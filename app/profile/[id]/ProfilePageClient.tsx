@@ -34,7 +34,8 @@ import { BOOKING_WINDOW_DAYS, formatCancellationDeadline } from "@/app/lib/booki
 import { useHashTarget } from "@/app/lib/useHashTarget";
 import { fetchBookingSchedule } from "@/app/lib/fetchBusyTimes";
 import { getCustomerRatingsMap, type CustomerRatingSummary } from "@/app/lib/customerRatings";
-import { loginHref, rememberReturnTo } from "@/app/lib/returnTo";
+import { bookingReturnPath, loginHref, readBookingHandoff, rememberReturnTo } from "@/app/lib/returnTo";
+import BodyPortal from "@/app/components/BodyPortal";
 import SaveHeart from "@/app/components/SaveHeart";
 import { useModalSheet } from "@/app/lib/useModalSheet";
 import { useSavedPros } from "@/app/lib/savedPros";
@@ -626,7 +627,7 @@ export default function ProfessionalProfilePage({ initialData }: ProfilePageClie
   const { showSave, savedIds, toggle: toggleSaved } = useSavedPros();
   // Signed-out visitor picked a time and service: ask them to sign in, then
   // bring them straight back to this calendar.
-  const [authPromptService, setAuthPromptService] = useState<string | null>(null);
+  const [authPromptService, setAuthPromptService] = useState<{ name: string; back: string } | null>(null);
   const [hasBookedBefore, setHasBookedBefore] = useState(() => initialData?.hasBookedBefore ?? false);
 
   const [selectedSlot, setSelectedSlot] = useState<GeneratedSlot | null>(null);
@@ -1080,12 +1081,11 @@ export default function ProfessionalProfilePage({ initialData }: ProfilePageClie
   // (?book=YYYY-MM-DDTHH:MM&service=<id>): open the calendar on that time
   // with that service, ready to confirm. Done once; if the time has gone by
   // the time they land, they just see the day.
-  const [handoff, setHandoff] = useState<{ date: string; time: string; service: string | null } | null>(() => {
+  // Also how a signed-out client gets back to their pick after signing in
+  // (bookingReturnPath), with the place (&mode=) they'd chosen too.
+  const [handoff, setHandoff] = useState<{ date: string; time: string; service: string | null; mode: string | null } | null>(() => {
     if (typeof window === "undefined") return null;
-    const params = new URLSearchParams(window.location.search);
-    const book = params.get("book") || "";
-    const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(book);
-    return m ? { date: m[1], time: m[2], service: params.get("service") } : null;
+    return readBookingHandoff(window.location.search);
   });
   useEffect(() => {
     if (!handoff || !handoff.service) return;
@@ -1098,12 +1098,20 @@ export default function ProfessionalProfilePage({ initialData }: ProfilePageClie
     setSelectedDay(handoff.date);
     if (slot) {
       setSelectedSlot(slot);
-      setSelectedServiceMode(directBookingModes.length === 1 ? directBookingModes[0] : null);
+      setSelectedServiceMode(
+        handoff.mode && directBookingModes.includes(handoff.mode)
+          ? handoff.mode
+          : directBookingModes.length === 1
+            ? directBookingModes[0]
+            : null
+      );
       const minutes = timeToMinutes(slot.start_time);
       setSelectedPeriod(minutes < 12 * 60 ? "Morning" : minutes < 16 * 60 ? "Afternoon" : "Evening");
       if (handoff.service) setChosenService({ slotKey: slot.key, serviceId: handoff.service });
     }
     setHandoff(null);
+    // Done with it: a refresh shouldn't pick the time again.
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}#availability`);
     window.setTimeout(() => {
       document.getElementById("availability")?.scrollIntoView({ block: "start" });
     }, 80);
@@ -1450,7 +1458,17 @@ export default function ProfessionalProfilePage({ initialData }: ProfilePageClie
     setMessage("");
 
     if (!viewerUserId) {
-      setAuthPromptService(service.service_name || "this service");
+      // Remember the exact time, service and place, so signing in brings them
+      // straight back to it.
+      const back = selectedSlot
+        ? bookingReturnPath(window.location.pathname, {
+            date: selectedSlot.date,
+            time: selectedSlot.start_time,
+            serviceId: service.id,
+            mode: selectedServiceMode,
+          })
+        : `${window.location.pathname}#availability`;
+      setAuthPromptService({ name: service.service_name || "this service", back });
       return;
     }
 
@@ -3029,6 +3047,7 @@ if (loading) {
       ) : null}
 
       {pendingBookingChoice ? (
+        <BodyPortal>
         <div ref={confirmSheetRef} role="dialog" aria-modal="true" className="lu-fade-in lu-sheet-overlay z-[70] bg-ink/50 backdrop-blur-sm">
           <div className="flex min-h-full items-end justify-center p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:items-center sm:p-4">
           <div className="lu-sheet-in w-full max-w-md rounded-3xl bg-white p-6 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.3)] sm:p-7">
@@ -3135,6 +3154,7 @@ if (loading) {
           </div>
           </div>
         </div>
+        </BodyPortal>
       ) : null}
 
       {cardSetup ? (
@@ -3181,7 +3201,7 @@ if (loading) {
             <h2 id="book-auth-title" className="text-[1.75rem] font-semibold leading-[1.05] tracking-[-0.035em] text-ink">
               <MaskLine>Sign in to book.</MaskLine>
               <MaskLine delay={90} className="text-neutral-500">
-                {authPromptService} with {profile.full_name?.split(" ")[0] || "this pro"}
+                {authPromptService.name} with {profile.full_name?.split(" ")[0] || "this pro"}
               </MaskLine>
             </h2>
             <p className="mt-4 text-sm leading-6 text-neutral-600">
@@ -3189,7 +3209,7 @@ if (loading) {
             </p>
             <div className="mt-7 flex flex-col gap-3">
               {(() => {
-                const back = `${typeof window !== "undefined" ? window.location.pathname : ""}#availability`;
+                const back = authPromptService.back;
                 return (
                   <>
                     <Link

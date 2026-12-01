@@ -773,7 +773,9 @@ main {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-.lu-page-in { animation: lu-page-in 220ms ease-out both; }
+/* backwards, not both: a finished fade must not leave the page as its own layer,
+   or sheets opened inside it sit under the phone's bottom tab bar. */
+.lu-page-in { animation: lu-page-in 220ms ease-out backwards; }
 @media (prefers-reduced-motion: reduce) {
   .lu-page-in { animation: none; }
 }

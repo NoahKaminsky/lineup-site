@@ -57,3 +57,23 @@ export function forgetReturnTo(prefix: string) {
     // nothing saved, or storage unavailable
   }
 }
+
+// Booking a pro's time while signed out: the sign-in link carries the time,
+// service and place they picked, so they land back on it instead of starting
+// over. The profile page reads it back with readBookingHandoff.
+export function bookingReturnPath(
+  pathname: string,
+  pick: { date: string; time: string; serviceId?: string | null; mode?: string | null }
+) {
+  const params = new URLSearchParams({ book: `${pick.date}T${pick.time.slice(0, 5)}` });
+  if (pick.serviceId) params.set("service", pick.serviceId);
+  if (pick.mode) params.set("mode", pick.mode);
+  return `${pathname}?${params.toString()}#availability`;
+}
+
+export function readBookingHandoff(search: string) {
+  const params = new URLSearchParams(search);
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(params.get("book") || "");
+  if (!m) return null;
+  return { date: m[1], time: m[2], service: params.get("service"), mode: params.get("mode") };
+}
