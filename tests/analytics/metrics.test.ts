@@ -60,6 +60,13 @@ describe("periods", () => {
     expect(comparisonFor({ from: "2026-11-01", to: "2026-11-22" }, "previous")).toEqual({ from: "2026-10-10", to: "2026-10-31" });
     expect(comparisonFor({ from: "2026-11-01", to: "2026-11-22" }, "last_year")).toEqual({ from: "2025-11-01", to: "2025-11-22" });
     expect(comparisonFor({ from: "2028-02-29", to: "2028-02-29" }, "last_year")).toEqual({ from: "2027-02-28", to: "2027-02-28" });
+    // So far this week/month/quarter: the same stretch of the one before.
+    expect(comparisonFor({ from: "2026-11-30", to: "2026-12-02" }, "previous", "week")).toEqual({ from: "2026-11-23", to: "2026-11-25" });
+    expect(comparisonFor({ from: "2026-12-01", to: "2026-12-02" }, "previous", "month")).toEqual({ from: "2026-11-01", to: "2026-11-02" });
+    expect(comparisonFor({ from: "2026-03-01", to: "2026-03-31" }, "previous", "month")).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+    expect(comparisonFor({ from: "2026-01-01", to: "2026-01-15" }, "previous", "month")).toEqual({ from: "2025-12-01", to: "2025-12-15" });
+    expect(comparisonFor({ from: "2026-10-01", to: "2026-11-30" }, "previous", "quarter")).toEqual({ from: "2026-07-01", to: "2026-08-30" });
+    expect(comparisonFor({ from: "2026-01-01", to: "2026-12-02" }, "previous", "year")).toEqual({ from: "2025-01-01", to: "2025-12-02" });
   });
   it("checks custom ranges", () => {
     expect(checkPeriod({ from: "2026-11-10", to: "2026-11-01" }, TODAY)).toMatch(/after/);

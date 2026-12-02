@@ -22,6 +22,8 @@ export type StudioRow = {
   stripe_account_id: string | null;
   slug: string | null;
   tagline: string | null;
+  // The sample shop used for pitches (scripts/demo-shop.mts).
+  is_demo?: boolean | null;
   created_at: string;
 };
 

@@ -55,7 +55,7 @@ export async function GET(req: Request) {
     return NextResponse.json({
       canManage: ctx.isOwner,
       live: isStudioLive(ctx.studio),
-      payoutsSetUp: !!ctx.studio.stripe_account_id,
+      payoutsSetUp: !!ctx.studio.stripe_account_id || !!ctx.studio.is_demo,
       monthlyCents,
       plans: planList.map((p) => ({
         id: p.id,

@@ -12,7 +12,7 @@ export function readQuery(url: URL, today: string): { error: string } | { period
   if (bad) return { error: bad };
   if (period.to > today) period.to = today;
   const mode: CompareMode = url.searchParams.get("compare") === "last_year" ? "last_year" : "previous";
-  return { period, compare: comparisonFor(period, mode), service: (url.searchParams.get("service") || "").trim().slice(0, 120) || null, mode };
+  return { period, compare: comparisonFor(period, mode, kind), service: (url.searchParams.get("service") || "").trim().slice(0, 120) || null, mode };
 }
 
 export const bearer = (req: Request) => (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "") || null;

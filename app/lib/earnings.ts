@@ -60,12 +60,17 @@ export function localDate(unixSeconds: number) {
   return new Date(unixSeconds * 1000).toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
 }
 
+// The shop's clock right now, "14:30".
+export function nowLocal() {
+  return new Date().toLocaleTimeString("en-GB", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
 export function todayLocal() {
   return new Date().toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
 }
 
 const BOOKING_COLUMNS =
-  "id, professional_id, customer_id, studio_id, booking_date, status, service_name, service_price, payment_status, refund_status, total_amount_cents, platform_fee_cents, studio_cut_cents, gift_card_cents, membership_id, no_show_fee_cents, no_show_status, source, standing_id, stripe_charge_id";
+  "id, professional_id, customer_id, studio_id, booking_date, status, service_name, service_price, payment_status, refund_status, total_amount_cents, platform_fee_cents, studio_cut_cents, gift_card_cents, membership_id, no_show_fee_cents, no_show_status, source, standing_id, stripe_charge_id, end_time";
 
 type BookingRow = BookingInput & { stripe_charge_id?: string | null };
 
@@ -122,8 +127,9 @@ async function chargebacks(bookings: BookingRow[], from: string, to: string): Pr
 
 function bookingRows(bookings: BookingRow[], today: string, cutPercentFor: (b: BookingRow) => number, attention: AttentionItem[]) {
   const rows: EarningsRow[] = [];
+  const now = nowLocal();
   for (const b of bookings) {
-    const r = bookingEarnings(b, { today, cutPercent: cutPercentFor(b) });
+    const r = bookingEarnings(b, { today, cutPercent: cutPercentFor(b), now });
     rows.push(...r.rows);
     attention.push(...r.attention);
   }
@@ -132,8 +138,9 @@ function bookingRows(bookings: BookingRow[], today: string, cutPercentFor: (b: B
 
 function shopAppointmentRows(list: ShopAppointmentInput[], today: string, attention: AttentionItem[]) {
   const rows: EarningsRow[] = [];
+  const now = nowLocal();
   for (const a of list) {
-    const r = shopAppointmentEarnings(a, today);
+    const r = shopAppointmentEarnings(a, today, now);
     rows.push(...r.rows);
     attention.push(...r.attention);
   }
@@ -339,6 +346,8 @@ export async function shopEarnings(supabase: ServiceClient, studio: StudioRow, f
   }
 
   await fillNames(supabase, rows, customerIds, attention);
+  // The sample shop's front desk is never worked, so there's nothing to chase.
+  if (studio.is_demo) attention.length = 0;
   return { rows: sortRows(rows), attention: attention.sort((a, b) => (a.date < b.date ? -1 : 1)), seller };
 }
 
@@ -377,6 +386,8 @@ export async function payoutsFor(
   const totals = payoutTotals(bookings, shop ? "shop" : "me");
 
   let account: string | null = null;
+  // The sample shop never takes money: no Stripe account, nothing to set up.
+  if (shop && who.studio.is_demo) return { ...totals, heldAfterDoneCents: 0, bank: null, nextPayout: null, lastPayout: null, stripe: "ready" };
   if (shop) account = (who.studio as StudioRow & { stripe_account_id?: string | null }).stripe_account_id || null;
   else {
     const { data } = await supabase.from("profiles").select("stripe_account_id").eq("id", who.proId).maybeSingle();

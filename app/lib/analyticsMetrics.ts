@@ -53,8 +53,27 @@ const shiftYear = (d: string, n: number) => {
 
 // What to compare a period with: the same length just before it, or the
 // same dates a year earlier.
-export function comparisonFor(p: Period, mode: CompareMode): Period {
-  if (mode === "last_year") return { from: shiftYear(p.from, -1), to: shiftYear(p.to, -1) };
+// The same dates `n` months back, the day kept inside the shorter month.
+const shiftMonths = (d: string, n: number) => {
+  const y = Number(d.slice(0, 4));
+  const m = Number(d.slice(5, 7)) - 1 + n;
+  const yy = y + Math.floor(m / 12);
+  const mm = ((m % 12) + 12) % 12;
+  const last = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate();
+  return `${yy}-${String(mm + 1).padStart(2, "0")}-${String(Math.min(Number(d.slice(8, 10)), last)).padStart(2, "0")}`;
+};
+
+// "This week / month / quarter so far" is compared with the same stretch of
+// the one before (Monday to Wednesday with last Monday to Wednesday; Dec 1-2
+// with Nov 1-2), not with the days just before it. Custom ranges: the same
+// number of days just before.
+export function comparisonFor(p: Period, mode: CompareMode, kind: PeriodKind = "custom"): Period {
+  if (mode === "last_year" || kind === "year") return { from: shiftYear(p.from, -1), to: shiftYear(p.to, -1) };
+  if (kind === "week") return { from: addDays(p.from, -7), to: addDays(p.to, -7) };
+  if (kind === "month" || kind === "quarter") {
+    const n = kind === "month" ? -1 : -3;
+    return { from: shiftMonths(p.from, n), to: shiftMonths(p.to, n) };
+  }
   const len = diffDays(p.to, p.from) + 1;
   return { from: addDays(p.from, -len), to: addDays(p.from, -1) };
 }

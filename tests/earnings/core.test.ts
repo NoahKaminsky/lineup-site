@@ -191,6 +191,20 @@ describe("money recorded by hand", () => {
     expect(s.net).toBe(4800);
   });
 
+  it("today's visits aren't flagged until they've ended", () => {
+    const open: BookingInput = { ...paidBooking({ priceCents: 6000, inLiveStudio: true }), booking_date: TODAY, end_time: "15:00", payment_status: "pay_at_shop", status: "confirmed" };
+    expect(bookingEarnings(open, { today: TODAY, cutPercent: 20, now: "14:30" }).attention).toEqual([]);
+    expect(bookingEarnings(open, { today: TODAY, cutPercent: 20, now: "15:30" }).attention).toHaveLength(1);
+    // Without a clock (older callers), it's flagged as before.
+    expect(bookingEarnings(open, { today: TODAY, cutPercent: 20 }).attention).toHaveLength(1);
+    // Yesterday's is always flagged.
+    expect(bookingEarnings({ ...open, booking_date: "2026-11-21" }, { today: TODAY, cutPercent: 20, now: "09:00" }).attention).toHaveLength(1);
+
+    const booked = { ...walkIn, appointment_date: TODAY, status: "booked", end_time: "17:00" };
+    expect(shopAppointmentEarnings(booked, TODAY, "16:00").attention).toEqual([]);
+    expect(shopAppointmentEarnings(booked, TODAY, "17:15").attention).toHaveLength(1);
+  });
+
   it("imported appointment: never money", () => {
     const imported = { ...walkIn, kind: "imported" as const };
     expect(shopAppointmentEarnings(imported, TODAY).rows).toEqual([]);
