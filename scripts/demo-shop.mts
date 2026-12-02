@@ -10,7 +10,7 @@
 //   create: node --env-file=.env.local [--env-file=.env.testdb.local] scripts/demo-shop.mts create [--live] <photo-dir>
 //   remove: node --env-file=.env.local [--env-file=.env.testdb.local] scripts/demo-shop.mts remove [--live]
 //   activity: ... scripts/demo-shop.mts activity [--live]
-//     Fills the sample shop with two weeks of past visits, this week's
+//     Fills the sample shop with three months of past visits, this week's
 //     calendar, and fresh requests from made-up clients (demo.northline.client-*
 //     @example.com), replacing any from before. Run it again to refresh the
 //     dates before taking screenshots. Everything is marked is_demo: real
@@ -289,6 +289,10 @@ async function clearActivity(studioId: string | null, demoIds: string[]) {
   if (studioId) {
     await db.from("shop_appointments").delete().eq("studio_id", studioId);
     await db.from("studio_request_passes").delete().eq("studio_id", studioId);
+    await db.from("studio_clients").delete().eq("studio_id", studioId);
+    await db.from("analytics_alerts").delete().eq("studio_id", studioId);
+    await db.from("client_memberships").delete().eq("studio_id", studioId);
+    await db.from("gift_cards").delete().eq("studio_id", studioId).is("stripe_payment_intent_id", null);
   }
   if (!demoIds.length) return;
   const { data: reqs } = await db.from("service_requests").select("id").in("client_id", demoIds);
@@ -355,7 +359,7 @@ async function activity() {
 
   await clearActivity(studio.id, [...clientIds, ...barberIds]);
 
-  // The calendar: two weeks done and paid, then this week.
+  // The calendar: three months done and paid, then this week.
   const today = winnipegToday();
   const hours = Object.fromEntries(Object.entries((studio.hours || {}) as Record<string, [string, string][]>).map(([d, w]) => [Number(d), w]));
   const [services, availability] = await Promise.all([
@@ -372,7 +376,7 @@ async function activity() {
         .map((s) => ({ id: s.id as string, name: s.service_name as string, price: Number(s.price), minutes: Number(s.duration_minutes) })),
     };
   });
-  const slots = planDemoWeek({ from: plusDays(today, -14), to: plusDays(today, 6), today, hours, barbers });
+  const slots = planDemoWeek({ from: plusDays(today, -91), to: plusDays(today, 6), today, hours, barbers });
   const cut = Number(studio.commission_percent ?? 40);
   const rand = seeded(Number(today.replaceAll("-", "")) + 7);
   const online = slots.filter((s) => s.kind === "online");
@@ -498,7 +502,70 @@ async function activity() {
     ),
   );
 
+  // The shop's client list: the made-up account clients and the walk-ins.
+  // 555 numbers and no emails, so an invite can never reach anyone.
+  const listNames = [...new Set([...CLIENTS, ...deskRows.map((d) => d.client_name as string)])];
+  await must(
+    "client list",
+    db.from("studio_clients").insert(
+      listNames.map((name, i) => ({ studio_id: studio.id, name, phone: `204-555-${String(100 + i).padStart(4, "0")}`, added_by: studio.owner_id })),
+    ),
+  );
+
+  // Members on the shop's plans (no Stripe subscriptions behind them).
+  let plans = await must("plans", db.from("membership_plans").select("id, name").eq("studio_id", studio.id).eq("active", true));
+  if (!(plans || []).some((p) => p.name === "Beard Club")) {
+    await must("beard club", db.from("membership_plans").insert({ studio_id: studio.id, name: "Beard Club", description: "Four beard trims a month with a hot towel finish.", price_cents: 4500, visits_per_period: 4, active: true }));
+    plans = await must("plans", db.from("membership_plans").select("id, name").eq("studio_id", studio.id).eq("active", true));
+  }
+  const fade = (plans || []).find((p) => p.name !== "Beard Club") || plans![0];
+  const beard = (plans || []).find((p) => p.name === "Beard Club") || fade;
+  const memberRows = await must(
+    "members",
+    db
+      .from("client_memberships")
+      .insert(
+        clientIds.slice(0, 11).map((id, i) => ({
+          plan_id: (i % 3 === 2 ? beard : fade).id,
+          studio_id: studio.id,
+          customer_id: id,
+          status: "active",
+          current_period_start: `${plusDays(today, -((i * 3) % 28))}T12:00:00Z`,
+          current_period_end: `${plusDays(today, 30 - ((i * 3) % 28))}T12:00:00Z`,
+        })),
+      )
+      .select("id"),
+  );
+  await must(
+    "member visits",
+    db.from("membership_visits").insert((memberRows || []).slice(0, 8).map((m, i) => ({ membership_id: m.id, checked_in_by: studio.owner_id, visited_at: `${plusDays(today, -1 - (i % 6))}T18:00:00Z` }))),
+  );
+
+  // A few gift cards sold (no Stripe payment behind them; codes are made up).
+  const code = () => `LU-${randomBytes(2).toString("hex").toUpperCase()}-${randomBytes(2).toString("hex").toUpperCase()}`;
+  await must(
+    "gift cards",
+    db.from("gift_cards").insert(
+      [10000, 5000, 7500, 5000, 2500].map((cents, i) => ({
+        code: code(),
+        studio_id: studio.id,
+        amount_cents: cents,
+        balance_cents: i === 1 ? 1500 : cents,
+        currency: "cad",
+        status: "active",
+        buyer_id: clientIds[(i * 4 + 1) % clientIds.length],
+        buyer_name: CLIENTS[(i * 4 + 1) % CLIENTS.length],
+        recipient_name: ["Alex", "Dad", "Riley", "Sasha", "Jordan"][i],
+        message: "Enjoy!",
+        send_to_recipient: false,
+        activated_at: `${plusDays(today, -(i * 9 + 2))}T16:00:00Z`,
+        created_at: `${plusDays(today, -(i * 9 + 2))}T16:00:00Z`,
+      })),
+    ),
+  );
+
   const upcoming = slots.filter((s) => !s.done).length;
+
   console.log(`✔ Sample shop activity for ${today}: ${upcoming} visits this week, ${slots.length - upcoming} past visits, ${requests?.length ?? 0} open requests.`);
 }
 

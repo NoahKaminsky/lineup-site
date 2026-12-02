@@ -212,13 +212,16 @@ export async function shopSection(name: ShopSectionName, c: ShopCtx): Promise<Re
 
 export async function refreshAlerts(db: DB, who: { proId?: string; studio?: StudioRow }, today: string) {
   const visits = who.studio ? await loadVisitsBy(db, "studio_id", who.studio.id, today) : await loadVisitsBy(db, "professional_id", who.proId!, today);
-  // This week (Monday to today) against the average of the four weeks before.
+  // This week's finished days (Monday to yesterday) against the same days of
+  // the four weeks before. Today isn't over, so counting it would make every
+  // Monday morning look like a 100% drop.
   const dow = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
   const monday = addDays(today, -dow);
-  const days = dow + 1;
+  const days = dow;
   const done = visits.filter((v) => v.state === "done" && !v.imported);
-  const weekly = (from: string, to: string) => ({ rev: sum(done.filter((v) => v.date >= from && v.date <= to), (v) => v.sales), ns: visits.filter((v) => v.state === "no_show" && v.date >= from && v.date <= to).length });
-  const week = weekly(monday, today);
+  const weekly = (from: string, to: string) =>
+    to < from ? { rev: 0, ns: 0 } : { rev: sum(done.filter((v) => v.date >= from && v.date <= to), (v) => v.sales), ns: visits.filter((v) => v.state === "no_show" && v.date >= from && v.date <= to).length };
+  const week = weekly(monday, addDays(today, -1));
   // Compare like with like: the same number of days in each earlier week.
   const before = [1, 2, 3, 4].map((w) => weekly(addDays(monday, -7 * w), addDays(monday, -7 * w + days - 1)));
   const usual = { rev: sum(before, (b) => b.rev) / 4, ns: sum(before, (b) => b.ns) / 4 };

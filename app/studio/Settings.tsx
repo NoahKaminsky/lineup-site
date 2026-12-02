@@ -208,15 +208,17 @@ export default function SettingsView({ data, busy, run, setNotice, reload, redir
       >
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
-            {payouts?.ready ? <Tag tone="ink">Connected</Tag> : payouts?.connected ? <Tag tone="signal">Details needed</Tag> : <Tag>Not set up</Tag>}
+            {studio.demo ? <Tag>Sample shop, no payouts</Tag> : payouts?.ready ? <Tag tone="ink">Connected</Tag> : payouts?.connected ? <Tag tone="signal">Details needed</Tag> : <Tag>Not set up</Tag>}
           </div>
-          <Button
-            variant={payouts?.ready ? "secondary" : "primary"}
-            loading={busy === "payouts"}
-            onClick={() => redirectTo("/api/studio/payouts", {}, "payouts")}
-          >
-            {payouts?.ready ? "Open payout dashboard" : payouts?.connected ? "Finish setup" : "Set up payouts"}
-          </Button>
+          {studio.demo ? null : (
+            <Button
+              variant={payouts?.ready ? "secondary" : "primary"}
+              loading={busy === "payouts"}
+              onClick={() => redirectTo("/api/studio/payouts", {}, "payouts")}
+            >
+              {payouts?.ready ? "Open payout dashboard" : payouts?.connected ? "Finish setup" : "Set up payouts"}
+            </Button>
+          )}
         </div>
         {!payouts?.ready ? (
           <p className="mt-3 text-[13px] leading-5 text-neutral-500">{shopPayoutHint(payouts)}</p>

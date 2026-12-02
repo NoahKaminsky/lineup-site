@@ -152,12 +152,14 @@ export default function EarningsInsights({
   from,
   to,
   scope,
+  range = "custom",
 }: {
   rows: EarningsRow[];
   prevRows: EarningsRow[] | null;
   from: string;
   to: string;
   scope: Scope;
+  range?: "week" | "month" | "year" | "custom";
 }) {
   const stats = useMemo(() => periodStats(rows, scope), [rows, scope]);
   const prev = useMemo(() => (prevRows ? periodStats(prevRows, scope) : null), [prevRows, scope]);
@@ -177,7 +179,7 @@ export default function EarningsInsights({
 
   return (
     <div className="space-y-6">
-      <Card title={`${who} over time`} sub={`${unitLabel}, compared with the ${days} days before`}>
+      <Card title={`${who} over time`} sub={`${unitLabel}, compared with ${range === "custom" ? `the ${days} days before` : `the same days last ${range}`}`}>
         <div className="grid grid-cols-2 gap-2">
           <Change label={scope === "shop" ? "Shop's money" : "Take-home"} now={stats.take} prev={prev?.take ?? null} format={money} />
           <Change label="Visits" now={stats.visits} prev={prev?.visits ?? null} format={(n) => String(n)} />

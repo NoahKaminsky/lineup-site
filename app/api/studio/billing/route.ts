@@ -19,6 +19,8 @@ export async function POST(req: Request) {
     const supabase = getServiceSupabase();
     const ctx = await getStudioForUser(supabase, user.id);
     if (!ctx?.isOwner) return NextResponse.json({ error: "Only the studio owner manages billing." }, { status: 403 });
+    // The sample shop is for show: it never pays for a plan or takes money.
+    if (ctx.studio.is_demo) return NextResponse.json({ error: "This is a sample shop, so its plan and payouts can't be changed." }, { status: 400 });
 
     const { studio } = ctx;
     const body = await req.json().catch(() => ({}));

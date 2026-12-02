@@ -60,6 +60,8 @@ export type StudioData = {
     periodEnd: string | null;
     commissionPercent: number;
     hasBilling: boolean;
+    // The sample shop used for pitches: no plan changes or payouts.
+    demo?: boolean;
     slug: string | null;
     tagline: string | null;
     profileReady?: boolean;

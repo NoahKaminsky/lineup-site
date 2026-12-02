@@ -6,7 +6,8 @@
 // app/lib/earningsCore; this file only lays them out.
 
 import EarningsInsights from "./EarningsInsights";
-import { earningsCsv, previousRange } from "@/app/lib/earningsInsights";
+import { earningsCsv } from "@/app/lib/earningsInsights";
+import { comparisonFor } from "@/app/lib/analyticsMetrics";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, ArrowUpRight, ChevronDown, Download, Landmark, Plus, RotateCw, Wallet } from "lucide-react";
@@ -116,8 +117,12 @@ function EarningsView({ scope }: { scope: Scope }) {
   const { from, to } = range === "custom" ? custom : rangeFor(range, todayKey());
   const path = `/api/earnings?scope=${scope}&from=${from}&to=${to}`;
   const data = loaded[path] || peekStudio<Response>(path);
-  // The same length of time just before, for "vs before" on the charts.
-  const before = previousRange(from, to);
+  // "vs before" on the charts. Only the days so far count, against the same
+  // days of the week, month or year before (Monday to Wednesday with last
+  // Monday to Wednesday). A custom range: the same number of days just before.
+  const today = todayKey();
+  const sofar = { from, to: to > today && from <= today ? today : to };
+  const before = comparisonFor(sofar, "previous", range);
   const prevPath = `/api/earnings?scope=${scope}&from=${before.from}&to=${before.to}`;
   const prevData = loaded[prevPath] || peekStudio<Response>(prevPath);
 
@@ -308,7 +313,7 @@ function EarningsView({ scope }: { scope: Scope }) {
 
             <OnTheWay payouts={p} scope={scope} onOpenStripe={openStripe} opening={opening} />
 
-            <EarningsInsights rows={rows} prevRows={prevData?.rows || null} from={from} to={to} scope={scope} />
+            <EarningsInsights rows={rows} prevRows={prevData?.rows || null} from={from} to={to} scope={scope} range={range} />
 
             <div className="lg:hidden">{actions}</div>
 

@@ -134,7 +134,7 @@ function dayOfWeek(date: string) {
 
 // Walk-ins and callers (no accounts), used in turn so nobody is in two chairs.
 const CLIENT_NAMES = [
-  "Chris Nolan", "Luca Moretti", "Isaac Grant", "Ryan Doucet", "Tyler Brooks", "Jamal Pierce", "Ben Novak",
+  "Chris Lavallee", "Luca Moretti", "Isaac Grant", "Ryan Doucet", "Tyler Brooks", "Jamal Pierce", "Ben Novak",
   "Leo Martel", "Sean Walsh", "Omar Haddad", "Max Fontaine", "Zach Kim", "Andre Cole", "Mateo Cruz", "Hugo Bernard",
   "Drew Hanson", "Amir Saleh", "Cole Peters", "Vince Romano", "Jay Mercer", "Elliot Shaw", "Noel Dupuis",
 ];

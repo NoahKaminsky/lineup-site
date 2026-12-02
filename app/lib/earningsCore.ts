@@ -130,6 +130,7 @@ export type BookingInput = {
   no_show_status: string | null;
   source: string | null;
   standing_id: string | null;
+  end_time?: string | null;
 };
 
 export function channelOf(b: Pick<BookingInput, "source" | "standing_id">): EarningsRow["channel"] {
@@ -159,7 +160,7 @@ export function bookingAmounts(b: BookingInput) {
 // One booking as earnings rows (none if it isn't money yet).
 export function bookingEarnings(
   b: BookingInput,
-  opts: { today: string; cutPercent: number }
+  opts: { today: string; cutPercent: number; now?: string }
 ): { rows: EarningsRow[]; attention: AttentionItem[] } {
   const rows: EarningsRow[] = [];
   const attention: AttentionItem[] = [];
@@ -225,7 +226,7 @@ export function bookingEarnings(
     rows.push(
       row({ ...base, id: b.id, type: "pay_at_shop", item: service, paidVia: "at_shop", priceCents: price, toShopCents: toShop, toProCents: price - toShop, estimated: toShop > 0 })
     );
-  } else if (b.payment_status === "pay_at_shop") {
+  } else if (b.payment_status === "pay_at_shop" && !notOverYet(b.booking_date, b.end_time, opts.today, opts.now)) {
     attention.push({ date: b.booking_date, proId: b.professional_id, proName: null, item: service, issue: "Booked online to pay at the shop, but not marked done or no-show. Not counted." });
   }
   return { rows, attention };
@@ -246,17 +247,25 @@ export type ShopAppointmentInput = {
   status: string;
   paid_with?: string | null;
   tip_cents?: number | null;
+  end_time?: string | null;
 };
+
+// Still going today: it's too soon to ask whether it was done. `now` is the
+// shop's local time ("14:30"); without it, nothing today is held back.
+export function notOverYet(date: string, endTime: string | null | undefined, today: string, now?: string) {
+  return !!now && date === today && String(endTime || "23:59").slice(0, 5) > now;
+}
 
 const HAND_PAID = new Set(["cash", "card", "etransfer", "other"]);
 
-export function shopAppointmentEarnings(a: ShopAppointmentInput, today: string): { rows: EarningsRow[]; attention: AttentionItem[] } {
+export function shopAppointmentEarnings(a: ShopAppointmentInput, today: string, now?: string): { rows: EarningsRow[]; attention: AttentionItem[] } {
   const rows: EarningsRow[] = [];
   const attention: AttentionItem[] = [];
   // Imported appointments hold time; they were never LineUp money.
   if (a.kind === "imported" || a.appointment_date > today) return { rows, attention };
   const item = `${a.kind === "walk_in" ? "Walk-in" : "Phone booking"}: ${a.service_name || "Appointment"}`;
   if (a.status === "booked") {
+    if (notOverYet(a.appointment_date, a.end_time, today, now)) return { rows, attention };
     attention.push({ date: a.appointment_date, proId: a.professional_id, proName: null, item, issue: "Not marked done or no-show. Not counted." });
     return { rows, attention };
   }

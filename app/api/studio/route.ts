@@ -84,6 +84,8 @@ export async function GET(req: Request) {
       .maybeSingle();
     const payoutsPromise: Promise<{ connected: boolean; ready: boolean; needs: string[] } | null> = isOwner
       ? (async () => {
+          // The sample shop never takes money, so it shows as set up.
+          if (studio.is_demo) return { connected: true, ready: true, needs: [] };
           const result = { connected: !!studio.stripe_account_id, ready: false, needs: [] as string[] };
           if (studio.stripe_account_id) {
             try {
@@ -147,7 +149,8 @@ export async function GET(req: Request) {
           profileId: m.profile_id,
           name: p?.full_name || null,
           avatarUrl: p?.avatar_url || null,
-          verificationStatus: p?.verification_status || null,
+          // The sample shop's barbers stay unverified (out of Explore) without saying so.
+          verificationStatus: studio.is_demo ? null : p?.verification_status || null,
           role: m.role,
           status: m.status,
           takesClients: takesClients(m),
@@ -361,6 +364,7 @@ export async function GET(req: Request) {
         periodEnd: studio.subscription_current_period_end,
         commissionPercent: Number(studio.commission_percent),
         hasBilling: !!studio.stripe_customer_id,
+        demo: !!studio.is_demo,
         slug: studio.slug,
         tagline: studio.tagline,
         // The public page has a cover photo and an about: the setup card's "Fill in your shop's page".
