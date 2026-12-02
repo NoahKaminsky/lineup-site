@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUser, getServiceSupabase, isSameOriginRequest } from "@/app/lib/serverSupabase";
 import { getStudioForUser, isStudioLive, errorMessage } from "@/app/lib/studios";
-import { BLOCKING_BOOKING_STATUSES, BLOCKING_FRONT_DESK_STATUSES, getTimeOffDays } from "@/app/lib/busyTimes";
-import { getStandingHolds } from "@/app/lib/standing";
-import { readRows, rollbackBatch, saveChunk } from "@/app/lib/importSave";
+import { loadTaken, readRows, rollbackBatch, saveChunk } from "@/app/lib/importSave";
+import { answerCheck } from "@/app/lib/calendarImport/clashes";
+import { shopNow } from "@/app/lib/bookingTime";
 import {
   ImportNotReadyError,
   MAX_APPOINTMENT_ROWS,
@@ -105,7 +105,8 @@ export async function POST(req: Request) {
     }
 
     // Preview: nothing is written. Each item is one appointment from the
-    // owner's files; we say which ones land on time that's already taken.
+    // owner's files; we say which upcoming ones land on time that's already
+    // taken, and which ones (past or upcoming) an earlier import already added.
     if (body?.action === "check-clashes") {
       const items = (Array.isArray(body.items) ? body.items.slice(0, MAX_CLASH_ITEMS) : []).filter(
         (i: ClashItem) =>
@@ -125,54 +126,10 @@ export async function POST(req: Request) {
 
       const ids = [...new Set(mine.map((i) => i.proId))];
       const dates = mine.map((i) => i.date).sort();
-      const from = dates[0];
-      const to = dates[dates.length - 1];
-      const [{ data: booked, error }, frontDesk, offDays, held] = await Promise.all([
-        supabase
-          .from("bookings")
-          .select("professional_id, booking_date, start_time, end_time")
-          .in("professional_id", ids)
-          .in("status", BLOCKING_BOOKING_STATUSES)
-          .gte("booking_date", from)
-          .lte("booking_date", to),
-        supabase
-          .from("shop_appointments")
-          .select("professional_id, appointment_date, start_time, end_time, kind")
-          .in("professional_id", ids)
-          .in("status", BLOCKING_FRONT_DESK_STATUSES)
-          .gte("appointment_date", from)
-          .lte("appointment_date", to)
-          .then((r) => r.data || []),
-        getTimeOffDays(ids, from, to),
-        getStandingHolds(ids, from, to),
-      ]);
-      if (error) throw error;
-
-      type Busy = { pro: string; date: string; start: string; end: string; what: string };
-      const busy: Busy[] = [
-        ...(booked || []).map((b) => ({ pro: b.professional_id, date: String(b.booking_date), start: String(b.start_time).slice(0, 5), end: String(b.end_time).slice(0, 5), what: "a LineUp booking" })),
-        ...frontDesk.map((b) => ({
-          pro: b.professional_id as string,
-          date: String(b.appointment_date),
-          start: String(b.start_time).slice(0, 5),
-          end: String(b.end_time).slice(0, 5),
-          what: b.kind === "imported" ? "imported" : "something already on their calendar",
-        })),
-        ...offDays.map((d) => ({ pro: d.professional_id, date: d.date, start: "00:00", end: "24:00", what: "their time off" })),
-        ...held.map((b) => ({ pro: b.professional_id, date: b.booking_date, start: b.start_time, end: b.end_time, what: "a regular client's visit" })),
-      ];
-      const byDay = new Map<string, Busy[]>();
-      for (const b of busy) byDay.set(`${b.pro}|${b.date}`, [...(byDay.get(`${b.pro}|${b.date}`) || []), b]);
-
-      // Exactly the same as something already imported: it's simply there
-      // already, and saving will leave it alone.
-      const clashes: Record<string, string> = {};
-      const already: string[] = [];
-      for (const i of mine) {
-        const hits = (byDay.get(`${i.proId}|${i.date}`) || []).filter((b) => i.start < b.end && i.end > b.start);
-        if (hits.some((b) => b.what === "imported" && b.start === i.start && b.end === i.end)) already.push(i.key);
-        else if (hits.length) clashes[i.key] = hits[0].what === "imported" ? "an appointment already imported" : hits[0].what;
-      }
+      const taken = await loadTaken(supabase, ids, dates[0], dates[dates.length - 1]);
+      // Past visits never clash (they're client history); anything exactly
+      // like an earlier import is "already there" and saving leaves it alone.
+      const { clashes, already } = answerCheck(mine, taken, shopNow());
       return NextResponse.json({ clashes, already });
     }
 

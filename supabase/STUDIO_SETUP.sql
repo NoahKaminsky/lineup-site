@@ -193,7 +193,8 @@ create index if not exists shop_appointments_pro_date on shop_appointments (prof
 create index if not exists shop_appointments_studio_date on shop_appointments (studio_id, appointment_date);
 
 -- Two front-desk appointments for the same pro can never overlap. (Clashes
--- with online bookings are checked by the app on both sides.)
+-- with online bookings are checked by the app on both sides.) Imported past
+-- visits are client history and block no time, so they're left out.
 create extension if not exists btree_gist;
 alter table shop_appointments drop constraint if exists shop_appointments_no_overlap;
 alter table shop_appointments
@@ -202,7 +203,7 @@ alter table shop_appointments
     professional_id with =,
     tsrange(appointment_date + start_time, appointment_date + end_time, '[)') with &&
   )
-  where (status in ('booked', 'completed'));
+  where (status in ('booked', 'completed') and not (kind = 'imported' and status = 'completed'));
 
 alter table shop_appointments enable row level security;
 

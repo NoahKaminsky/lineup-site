@@ -10,14 +10,13 @@ import { Button, fieldClass, panelClass } from "../ui";
 import { time12 } from "../types";
 import { shopNow } from "@/app/lib/bookingTime";
 import type { Confidence, ImportRow, SkippedRow, TeamPro } from "@/app/lib/calendarImport/types";
+import { fromCheck, isPastSlot, planImport, type Verdict } from "@/app/lib/calendarImport/clashes";
 import type { ClashChecker, SaveInputRow } from "./CalendarImport";
 import type { SaveSummary } from "./Summary";
 
 type ReviewFile = { id: string; name: string; rows: ImportRow[]; skipped: SkippedRow[] };
 type Filter = "all" | "check" | "clash" | "past" | "skipped";
 type Row = ImportRow & { past: boolean; clash: string | null; already: boolean };
-// The clash checker marks rows that an earlier import already added.
-const ALREADY = "__already__";
 
 const PAGE = 60;
 
@@ -55,12 +54,13 @@ export default function Review({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [shown, setShown] = useState(PAGE);
-  const [serverClashes, setServerClashes] = useState<Record<string, string> | null>(null);
-  const [clashError, setClashError] = useState(false);
+  // The last clash check, with the exact rows it was asked about: when the
+  // owner changes a team member the old answer no longer counts.
+  const [checked, setChecked] = useState<{ request: string; result: Record<string, string> } | null>(null);
+  const [failedRequest, setFailedRequest] = useState<string | null>(null);
 
   const names = useMemo(() => new Map(team.map((p) => [p.id, p.name])), [team]);
   const now = useMemo(() => shopNow(), []);
-  const nowTime = `${String(Math.floor(now.minutes / 60)).padStart(2, "0")}:${String(now.minutes % 60).padStart(2, "0")}`;
 
   // Every row with the owner's changes applied, in date order.
   const base = useMemo(() => {
@@ -72,26 +72,24 @@ export default function Review({
     return all.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
   }, [files, overrides]);
 
-  // Clashes with what's already on LineUp (asked of the server, read-only).
-  const upcomingKeyed = useMemo(
-    () =>
-      base
-        .filter((r) => r.proId && (r.date > now.dateKey || (r.date === now.dateKey && r.end > nowTime)))
-        .map((r) => ({ key: r.key, proId: r.proId!, date: r.date, start: r.start, end: r.end })),
-    [base, now.dateKey, nowTime]
+  // What's already on LineUp (asked of the server, read-only). Past rows go
+  // too, only to spot ones an earlier import already added: they never clash.
+  const keyed = useMemo(
+    () => base.filter((r) => r.proId).map((r) => ({ key: r.key, proId: r.proId!, date: r.date, start: r.start, end: r.end })),
+    [base]
   );
-  const clashRequest = JSON.stringify(upcomingKeyed);
+  const clashRequest = JSON.stringify(keyed);
   useEffect(() => {
     let cancelled = false;
     const timer = setTimeout(() => {
       checkClashes(JSON.parse(clashRequest))
         .then((result) => {
           if (cancelled) return;
-          setServerClashes(result);
-          setClashError(false);
+          setChecked({ request: clashRequest, result });
+          setFailedRequest(null);
         })
         .catch(() => {
-          if (!cancelled) setClashError(true);
+          if (!cancelled) setFailedRequest(clashRequest);
         });
     }, 350);
     return () => {
@@ -99,28 +97,25 @@ export default function Review({
       clearTimeout(timer);
     };
   }, [clashRequest, checkClashes]);
+  const serverClashes = checked?.request === clashRequest ? checked.result : null;
+  const clashError = failedRequest === clashRequest;
+  const checking = !serverClashes && !clashError && keyed.length > 0;
 
-  // Clashes inside the files themselves (same pro, overlapping times).
-  const rows: Row[] = useMemo(() => {
-    const seen = new Map<string, Row[]>();
-    return base.map((r) => {
-      const past = r.date < now.dateKey || (r.date === now.dateKey && r.end <= nowTime);
-      const server = serverClashes?.[r.key] || null;
-      const already = server === ALREADY;
-      let clash = !past && !already ? server : null;
-      if (r.proId && !past) {
-        const sameDay = seen.get(`${r.proId}|${r.date}`) || [];
-        const twin = sameDay.find((o) => o.start === r.start && o.end === r.end);
-        const overlap = sameDay.find((o) => r.start < o.end && r.end > o.start);
-        if (!already && twin) clash = clash || "the same appointment, listed twice in your files";
-        else if (!already && overlap) clash = clash || "another appointment in your files";
-        const row = { ...r, past, clash, already };
-        seen.set(`${r.proId}|${r.date}`, [...sameDay, row]);
-        return row;
-      }
-      return { ...r, past, clash, already };
-    });
-  }, [base, serverClashes, now.dateKey, nowTime]);
+  // The same rules the save uses: past visits are kept as history, upcoming
+  // ones that overlap anything (or each other) are skipped.
+  const verdicts = useMemo(
+    () =>
+      planImport(keyed, fromCheck(serverClashes), now),
+    [keyed, serverClashes, now]
+  );
+  const rows: Row[] = useMemo(
+    () =>
+      base.map((r) => {
+        const v: Verdict | undefined = verdicts.get(r.key);
+        return { ...r, past: isPastSlot(r, now), clash: v?.kind === "clash" ? v.what : null, already: v?.kind === "already" };
+      }),
+    [base, verdicts, now]
+  );
 
   const skipped = files.flatMap((f) => f.skipped.map((s) => ({ ...s, file: f.name })));
   const upcoming = rows.filter((r) => !r.past);
@@ -129,6 +124,9 @@ export default function Review({
   const needsCheck = rows.filter((r) => r.confidence !== "confident");
   const unmatched = rows.filter((r) => !r.proId);
   const clashes = rows.filter((r) => r.clash);
+  const alreadyIn = rows.filter((r) => r.already);
+  // What saving will actually add: upcoming appointments and client history.
+  const willAdd = rows.filter((r) => r.proId && !r.clash && !r.already).length;
   const past = rows.filter((r) => r.past);
   const notOnTeam = [...new Set(unmatched.map((r) => r.staffText?.trim()).filter((s): s is string => !!s && s.length <= 40))];
 
@@ -294,7 +292,7 @@ export default function Review({
 
       {clashError ? (
         <p className="text-sm text-neutral-500">We couldn&apos;t check for clashes just now. The rest of the preview is still right.</p>
-      ) : serverClashes === null && upcomingKeyed.length ? (
+      ) : checking ? (
         <p className="inline-flex items-center gap-1.5 text-sm text-neutral-500">
           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> Checking against your calendars…
         </p>
@@ -377,11 +375,13 @@ export default function Review({
             {saving
               ? `Adding ${saving.done.toLocaleString("en-CA")} of ${saving.total.toLocaleString("en-CA")}…`
               : `Nothing has been added yet. Anything overlapping a booking already in LineUp is skipped, never replaced, and nobody gets a message.${
+                  clashes.length ? ` ${plural(clashes.length, "clash", "clashes")} will be left out.` : ""
+                }${alreadyIn.length ? ` ${plural(alreadyIn.length, "appointment")} already in LineUp won't be added again.` : ""}${
                   unmatched.length ? ` The ${plural(unmatched.length, "appointment")} with nobody picked will be left out.` : ""
                 }`}
           </p>
-          <Button variant="primary" loading={!!saving} disabled={!toSave.length || !!saving} onClick={confirm} className="shrink-0">
-            {toSave.length ? `Add ${plural(toSave.length, "appointment")}` : "Add to calendars"}
+          <Button variant="primary" loading={!!saving} disabled={!willAdd || checking || !!saving} onClick={confirm} className="shrink-0">
+            {willAdd ? `Add ${plural(willAdd, "appointment")}` : "Add to calendars"}
           </Button>
         </div>
         {saveError ? (

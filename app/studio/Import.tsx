@@ -10,11 +10,11 @@ import { Button, EmptyState, Section, Sheet, SkeletonRows, Tag, panelClass } fro
 import { isBookable, type SectionProps } from "./types";
 import { studioHref } from "./StudioContext";
 import { SOURCE_APP_LABELS, type SourceApp } from "@/app/lib/importSources";
+import { ALREADY } from "@/app/lib/calendarImport/clashes";
 import CalendarImport, { type ClashChecker, type SaveImport } from "./calendarImport/CalendarImport";
 import type { ProCounts, SaveSummary } from "./calendarImport/Summary";
 
 const CHUNK = 200;
-const ALREADY = "__already__";
 
 type Batch = {
   id: string;
