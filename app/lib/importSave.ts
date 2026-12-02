@@ -8,10 +8,11 @@
 // clients in studio_clients, which no reminder, nudge or payment code reads.
 
 import type { getServiceSupabase } from "@/app/lib/serverSupabase";
-import { BLOCKING_BOOKING_STATUSES, BLOCKING_FRONT_DESK_STATUSES } from "@/app/lib/busyTimes";
+import { BLOCKING_BOOKING_STATUSES, BLOCKING_FRONT_DESK_STATUSES, getTimeOffDays } from "@/app/lib/busyTimes";
 import { getStandingHolds } from "@/app/lib/standing";
 import { shopNow } from "@/app/lib/bookingTime";
 import { cleanText } from "@/app/lib/importBatch";
+import { checkSlot, isPastSlot, planImport, type Taken } from "@/app/lib/calendarImport/clashes";
 
 type ServiceClient = ReturnType<typeof getServiceSupabase>;
 
@@ -52,8 +53,6 @@ export function normPhone(raw: string | null | undefined) {
 function prettyPhone(norm: string) {
   return `(${norm.slice(2, 5)}) ${norm.slice(5, 8)}-${norm.slice(8)}`;
 }
-
-const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 
 export function readRows(value: unknown): SaveRow[] {
   const list = Array.isArray(value) ? value.slice(0, SAVE_CHUNK) : [];
@@ -224,21 +223,13 @@ export async function refreshClientLinks(supabase: ServiceClient, studioId: stri
   }
 }
 
-// One chunk of a shop import. Rows that clash with LineUp bookings, walk-ins,
-// phone bookings or regulars' visits are skipped, never overwritten.
-export async function saveChunk(
-  supabase: ServiceClient,
-  input: { studioId: string; batchId: string; userId: string; team: Set<string>; rows: SaveRow[] }
-): Promise<ChunkResult> {
-  const result: ChunkResult = { perPro: {}, clients: { created: 0, mergedIds: [], possibleDuplicates: [] }, skipped: [] };
-  const rows = input.rows.filter((r) => input.team.has(r.proId)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
-  if (!rows.length) return result;
-  const count = (pro: string) => (result.perPro[pro] ||= { added: 0, history: 0, clashes: 0, already: 0 });
-
-  const ids = [...new Set(rows.map((r) => r.proId))];
-  const from = rows[0].date;
-  const to = rows[rows.length - 1].date;
-  const [booked, desk, held] = await Promise.all([
+// Everything already on these pros' calendars between two dates: LineUp
+// bookings, walk-ins and phone bookings, earlier imports, time off and
+// regulars' standing visits. The review's clash check and the save both
+// read this, so they always agree.
+export async function loadTaken(supabase: ServiceClient, ids: string[], from: string, to: string): Promise<Taken[]> {
+  if (!ids.length) return [];
+  const [booked, desk, offDays, held] = await Promise.all([
     supabase
       .from("bookings")
       .select("professional_id, booking_date, start_time, end_time")
@@ -253,43 +244,51 @@ export async function saveChunk(
       .in("status", BLOCKING_FRONT_DESK_STATUSES)
       .gte("appointment_date", from)
       .lte("appointment_date", to),
+    getTimeOffDays(ids, from, to),
     getStandingHolds(ids, from, to),
   ]);
   if (booked.error) throw booked.error;
   if (desk.error) throw desk.error;
+  const hhmm = (t: unknown) => String(t).slice(0, 5);
+  return [
+    ...(booked.data || []).map((b) => ({ proId: b.professional_id as string, date: String(b.booking_date), start: hhmm(b.start_time), end: hhmm(b.end_time), what: "a LineUp booking" })),
+    ...(desk.data || []).map((d) => ({
+      proId: d.professional_id as string,
+      date: String(d.appointment_date),
+      start: hhmm(d.start_time),
+      end: hhmm(d.end_time),
+      what: d.kind === "imported" ? "an appointment already imported" : "a walk-in or phone booking",
+      imported: d.kind === "imported",
+    })),
+    ...offDays.map((d) => ({ proId: d.professional_id, date: d.date, start: "00:00", end: "24:00", what: "their time off" })),
+    ...held.map((h) => ({ proId: h.professional_id, date: h.booking_date, start: hhmm(h.start_time), end: hhmm(h.end_time), what: "a regular client's visit" })),
+  ];
+}
 
-  type Busy = { start: number; end: number; what: string; exactImported?: string };
-  const busy = new Map<string, Busy[]>();
-  const add = (pro: string, date: string, s: string, e: string, what: string, exactImported?: string) => {
-    const k = `${pro}|${date}`;
-    busy.set(k, [...(busy.get(k) || []), { start: toMin(s), end: toMin(e.slice(0, 5) === "24:00" ? "23:59" : e), what, exactImported }]);
-  };
-  for (const b of booked.data || []) add(b.professional_id, String(b.booking_date), String(b.start_time).slice(0, 5), String(b.end_time).slice(0, 5), "a LineUp booking");
-  for (const d of desk.data || []) {
-    const s = String(d.start_time).slice(0, 5);
-    const e = String(d.end_time).slice(0, 5);
-    add(d.professional_id, d.appointment_date, s, e, d.kind === "imported" ? "an appointment already imported" : "a walk-in or phone booking", d.kind === "imported" ? `${s}-${e}` : undefined);
-  }
-  for (const h of held) add(h.professional_id, h.booking_date, h.start_time, h.end_time, "a regular client's visit");
+// One chunk of a shop import. Upcoming rows that clash with LineUp bookings,
+// walk-ins, phone bookings, time off or regulars' visits are skipped, never
+// overwritten. Past rows are always kept as client history.
+export async function saveChunk(
+  supabase: ServiceClient,
+  input: { studioId: string; batchId: string; userId: string; team: Set<string>; rows: SaveRow[] }
+): Promise<ChunkResult> {
+  const result: ChunkResult = { perPro: {}, clients: { created: 0, mergedIds: [], possibleDuplicates: [] }, skipped: [] };
+  const rows = input.rows.filter((r) => input.team.has(r.proId)).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+  if (!rows.length) return result;
+  const count = (pro: string) => (result.perPro[pro] ||= { added: 0, history: 0, clashes: 0, already: 0 });
 
+  const taken = await loadTaken(supabase, [...new Set(rows.map((r) => r.proId))], rows[0].date, rows[rows.length - 1].date);
   const now = shopNow();
+  // The same rules as the review: past visits are always kept as history.
+  const verdicts = planImport(rows, (slot, past) => checkSlot(slot, taken, past), now);
   const accepted: SaveRow[] = [];
   for (const r of rows) {
-    const k = `${r.proId}|${r.date}`;
-    const s = toMin(r.start);
-    const e = toMin(r.end);
-    const hits = (busy.get(k) || []).filter((b) => s < b.end && e > b.start);
-    if (hits.some((b) => b.exactImported === `${r.start}-${r.end}`)) {
-      count(r.proId).already++;
-      continue;
-    }
-    if (hits.length) {
+    const v = verdicts.get(r.key);
+    if (v?.kind === "already") count(r.proId).already++;
+    else if (v?.kind === "clash") {
       count(r.proId).clashes++;
-      result.skipped.push({ key: r.key, proId: r.proId, date: r.date, start: r.start, reason: `Overlaps ${hits[0].what}` });
-      continue;
-    }
-    accepted.push(r);
-    add(r.proId, r.date, r.start, r.end, "another appointment in your files");
+      result.skipped.push({ key: r.key, proId: r.proId, date: r.date, start: r.start, reason: `Overlaps ${v.what}` });
+    } else accepted.push(r);
   }
 
   // Clients for every row with client details, even skipped ones: they're
@@ -297,7 +296,7 @@ export async function saveChunk(
   const merged = await mergeClients(supabase, input.studioId, input.batchId, input.userId, rows);
   result.clients = merged.result;
 
-  const isPast = (r: SaveRow) => r.date < now.dateKey || (r.date === now.dateKey && toMin(r.end) <= now.minutes);
+  const isPast = (r: SaveRow) => isPastSlot(r, now);
   const records = accepted.map((r) => ({
     studio_id: input.studioId,
     professional_id: r.proId,
