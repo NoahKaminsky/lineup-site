@@ -10,7 +10,7 @@
 //   create: node --env-file=.env.local [--env-file=.env.testdb.local] scripts/demo-shop.mts create [--live] <photo-dir>
 //   remove: node --env-file=.env.local [--env-file=.env.testdb.local] scripts/demo-shop.mts remove [--live]
 //   activity: ... scripts/demo-shop.mts activity [--live]
-//     Fills the sample shop with three months of past visits, this week's
+//     Fills the sample shop with seven months of past visits, this week's
 //     calendar, and fresh requests from made-up clients (demo.northline.client-*
 //     @example.com), replacing any from before. Run it again to refresh the
 //     dates before taking screenshots. Everything is marked is_demo: real
@@ -359,7 +359,7 @@ async function activity() {
 
   await clearActivity(studio.id, [...clientIds, ...barberIds]);
 
-  // The calendar: three months done and paid, then this week.
+  // The calendar: about seven months done and paid (so Quarter compares with a full quarter before), then this week.
   const today = winnipegToday();
   const hours = Object.fromEntries(Object.entries((studio.hours || {}) as Record<string, [string, string][]>).map(([d, w]) => [Number(d), w]));
   const [services, availability] = await Promise.all([
@@ -376,7 +376,7 @@ async function activity() {
         .map((s) => ({ id: s.id as string, name: s.service_name as string, price: Number(s.price), minutes: Number(s.duration_minutes) })),
     };
   });
-  const slots = planDemoWeek({ from: plusDays(today, -91), to: plusDays(today, 6), today, hours, barbers });
+  const slots = planDemoWeek({ from: plusDays(today, -215), to: plusDays(today, 6), today, hours, barbers });
   const cut = Number(studio.commission_percent ?? 40);
   const rand = seeded(Number(today.replaceAll("-", "")) + 7);
   const online = slots.filter((s) => s.kind === "online");
