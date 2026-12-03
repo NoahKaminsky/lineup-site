@@ -187,7 +187,7 @@ export default function SubscriptionPage() {
       }
 
       const { data, error } = await supabase
-        .from("profiles")
+        .rpc("my_profile")
         .select(
           "id, role, full_name, stripe_customer_id, stripe_subscription_id, subscription_status, subscription_plan, subscription_current_period_end"
         )
@@ -212,7 +212,7 @@ export default function SubscriptionPage() {
 
       // Separate query: an error just means the studio columns don't exist yet.
       const { data: studioInfo } = await supabase
-        .from("profiles")
+        .rpc("my_profile")
         .select("plan_source, studio_id")
         .eq("id", user.id)
         .maybeSingle();

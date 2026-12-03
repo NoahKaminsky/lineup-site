@@ -14,6 +14,7 @@
 
 import { createSupabaseServerClient, getVerifiedUser } from "@/app/lib/serverSupabase";
 import { formatProfessions } from "@/app/lib/professions";
+import { withProLocations } from "@/app/lib/proLocations";
 
 type ServiceRequest = {
   id: string;
@@ -99,7 +100,7 @@ export async function getInitialRequestDetailData(requestId: string): Promise<Re
 
   try {
     const [{ data: profile, error: profileError }, { data: requestData, error: requestError }] = await Promise.all([
-      supabase.from("profiles").select("role, professional_type, location_lat, location_lng").eq("id", user.id).single(),
+      supabase.rpc("my_profile").select("role, professional_type, location_lat, location_lng").eq("id", user.id).single(),
       supabase.from("service_requests").select("*").eq("id", requestId).single(),
     ]);
 
@@ -153,7 +154,11 @@ export async function getInitialRequestDetailData(requestId: string): Promise<Re
       const [profileResult, reviewsResult] =
         professionalIds.length > 0
           ? await Promise.all([
-              supabase.from("profiles").select("id, full_name, avatar_url, professional_type, professional_types, formatted_address").in("id", professionalIds),
+              supabase
+                .from("profiles")
+                .select("id, full_name, avatar_url, professional_type, professional_types")
+                .in("id", professionalIds)
+                .then(async (r) => ({ data: await withProLocations(supabase, (r.data || []) as { id: string }[]) })),
               supabase.from("professional_reviews").select("professional_id, rating").in("professional_id", professionalIds),
             ])
           : [{ data: [] as OfferProfileRow[] }, { data: [] as OfferReviewRow[] }];

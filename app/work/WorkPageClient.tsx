@@ -534,7 +534,7 @@ export default function WorkPageClient({ initialData }: WorkPageClientProps) {
       }
 
       const { data: profileData, error: profileError } = await supabase
-        .from("profiles")
+        .rpc("my_profile")
         .select("id, email, full_name, role, avatar_url, professional_type, professional_types, service_modes, is_demo")
         .eq("id", user.id)
         .single();
@@ -884,7 +884,7 @@ export default function WorkPageClient({ initialData }: WorkPageClientProps) {
 
     const { data } = await supabase
       .from("profiles")
-      .select("id, email, full_name, role, avatar_url")
+      .select("id, full_name, role, avatar_url")
       .in("id", profileIds);
 
     return new Map(((data || []) as Profile[]).map((item) => [item.id, item]));

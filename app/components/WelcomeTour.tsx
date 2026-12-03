@@ -76,7 +76,7 @@ export default function WelcomeTour({
 
     (async () => {
       const { data, error } = await supabase
-        .from("profiles")
+        .rpc("my_profile")
         .select(profileColumn(role))
         .eq("id", userId)
         .maybeSingle();

@@ -42,6 +42,7 @@ import BidCountBlip from "@/app/components/BidCountBlip";
 import { useModalSheet } from "@/app/lib/useModalSheet";
 import { buttonClass } from "@/app/components/ui";
 import { fieldClass, textareaClass } from "@/app/components/ui";
+import { withProLocations } from "@/app/lib/proLocations";
 
 type ServiceRequest = {
   id: string;
@@ -669,7 +670,7 @@ export default function RequestDetailPage({ initialData }: RequestDetailPageClie
     setCurrentUserId(user.id);
 
     const { data: profile, error: profileError } = await supabase
-      .from("profiles")
+      .rpc("my_profile")
       .select("role, professional_type, location_lat, location_lng")
       .eq("id", user.id)
       .single();
@@ -766,10 +767,17 @@ export default function RequestDetailPage({ initialData }: RequestDetailPageClie
       >();
 
       if (professionalIds.length > 0) {
-        const { data: profileData } = await supabase
+        const { data: profileRows } = await supabase
           .from("profiles")
-          .select("id, full_name, avatar_url, professional_type, professional_types, formatted_address")
+          .select("id, full_name, avatar_url, professional_type, professional_types")
           .in("id", professionalIds);
+        const profileData = await withProLocations(supabase, (profileRows || []) as {
+          id: string;
+          full_name: string | null;
+          avatar_url: string | null;
+          professional_type: string | null;
+          professional_types: string[] | null;
+        }[]);
 
         if (profileData) {
           profilesMap = new Map(

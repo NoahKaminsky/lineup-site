@@ -969,7 +969,7 @@ export default function RequestsPageClient({ initialData, initialUserLocation }:
       }
 
       const { data: profile, error: profileError } = await supabase
-        .from("profiles")
+        .rpc("my_profile")
         .select("role, professional_type, professional_types, service_modes, full_name, avatar_url, banner_url, location_lat, location_lng, is_demo")
         .eq("id", user.id)
         .single();

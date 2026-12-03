@@ -10,3 +10,11 @@ Test the whole time, not just at the end.
 - Never say a feature works without having tested it. If something can't be tested, say what and why.
 - Commands: `npm test` (Vitest), `npm run dev`, `npm run lint`, `npx tsc --noEmit`, `npm run build`. `npm run lint` already fails on 51 older errors; add no new ones.
 - Automated tests live in `tests/` and run with Vitest (`vitest.config.ts`). Put new logic in pure functions there can test; `npx tsx test-fixtures/calendar-import/check.ts` prints the calendar import's sample results to check by eye.
+
+## Security
+- Private profile fields (email, phone, addresses, map pin, Stripe ids, consent, settings) can't be read through the public API. In browser or cookie-client code, read your own profile with `supabase.rpc("my_profile")` (same `.select()` and filters as a table) and pros' business locations with `withProLocations` (`app/lib/proLocations.ts`). Server code with `getServiceSupabase()` is unaffected.
+- A new `profiles` column is private until it's added to the grant list in `supabase/migrations/20261204_profile_private_columns.sql` (write a new migration that grants it).
+- Don't `upsert` into `profiles` from the browser (it reads the row back); insert or update instead.
+- Uploads go in a folder named after the user (`<user id>/...`); storage only lets people change their own folder.
+- After changing database access rules, run `npm run test:security` (test database) as well as the smoke tests.
+

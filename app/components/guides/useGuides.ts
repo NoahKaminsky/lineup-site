@@ -91,7 +91,7 @@ async function start() {
 
   const local = readLocal(userId);
   const { data: row, error } = await supabase
-    .from("profiles")
+    .rpc("my_profile")
     .select("guides_seen, welcome_tour_seen_customer, welcome_tour_seen_professional, onboarding_checklist_dismissed")
     .eq("id", userId)
     .maybeSingle();

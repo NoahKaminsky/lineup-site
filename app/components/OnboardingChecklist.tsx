@@ -187,7 +187,7 @@ export default function OnboardingChecklist({
   async function loadSteps() {
     const [profileRes, servicesRes, portfolioRes] = await Promise.all([
       supabase
-        .from("profiles")
+        .rpc("my_profile")
         .select(
           "username, avatar_url, banner_url, bio, instagram_handle, formatted_address, location, service_modes, stripe_account_id, verification_status, verified_until, subscription_plan, subscription_status"
         )
@@ -253,7 +253,7 @@ export default function OnboardingChecklist({
 
     (async () => {
       const { data, error } = await supabase
-        .from("profiles")
+        .rpc("my_profile")
         .select("onboarding_checklist_dismissed")
         .eq("id", userId)
         .maybeSingle();

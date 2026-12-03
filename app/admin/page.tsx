@@ -107,7 +107,7 @@ export default function AdminPage() {
       }
 
       const { data: profile } = await supabase
-        .from("profiles")
+        .rpc("my_profile")
         .select("is_admin")
         .eq("id", user.id)
         .single();
