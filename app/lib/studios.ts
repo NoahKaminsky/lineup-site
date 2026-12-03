@@ -4,6 +4,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { getServiceSupabase } from "./serverSupabase";
 import { STUDIO_MAX_COMMISSION_PERCENT } from "./commission";
+import { parsePayModel, parseRent, type PayModel, type RentInterval } from "./shopPay";
 import { stripe } from "./stripe";
 import type { StudioPlan } from "./plans";
 
@@ -37,6 +38,27 @@ export type StudioPlaceRow = {
   area_label: string | null;
   trades: string[] | null;
 };
+
+// Added by 20261202_shop_pay_model.sql; read separately (getShopPay) so an
+// older database still loads, as a commission shop.
+export type ShopPay = {
+  payModel: PayModel;
+  defaultRent: { cents: number; interval: RentInterval } | null;
+};
+
+export async function getShopPay(supabase: ServiceClient, studioId: string): Promise<ShopPay> {
+  const { data, error } = await supabase
+    .from("studios")
+    .select("pay_model, default_rent_cents, default_rent_interval")
+    .eq("id", studioId)
+    .maybeSingle();
+  if (error || !data) {
+    if (error) console.warn("Shop pay model not read (run 20261202_shop_pay_model.sql):", error.message);
+    return { payModel: "commission", defaultRent: null };
+  }
+  const rent = parseRent(data.default_rent_cents, data.default_rent_interval);
+  return { payModel: parsePayModel(data.pay_model) || "commission", defaultRent: rent && rent !== "invalid" ? rent : null };
+}
 
 export type StudioMemberRow = {
   id: string;

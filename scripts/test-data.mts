@@ -106,6 +106,13 @@ const day = (offset: number) => {
   d.setUTCDate(d.getUTCDate() + offset);
   return d.toISOString().slice(0, 10);
 };
+// A past day that still falls in this month (the 1st at the earliest), so
+// "This month" in earnings and analytics always has finished visits to show.
+const dayThisMonth = (offset: number) => {
+  const d = day(offset);
+  const first = day(0).slice(0, 8) + "01";
+  return d < first ? first : d;
+};
 const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
 
 async function seed() {
@@ -202,6 +209,8 @@ async function seed() {
         tagline: "TEST shop for automated checks",
         pay_at_shop_enabled: true,
         commission_percent: 40,
+        // One pro on commission, one on booth rent: a shop that offers both.
+        pay_model: "hybrid",
         // Optional: a long-lived Stripe TEST-mode payout account for the shop
         // (acct_…, set in .env.test.local), so gift cards and memberships can be
         // tested without redoing Stripe's onboarding form each run. Cleanup
@@ -326,10 +335,10 @@ async function seed() {
       .insert([
         booking("basic", { booking_date: day(14), status: "confirmed", source: "request", request_id: req("Accepted request"), came_from: "request" }),
         booking("master", { booking_date: day(0), start_time: "07:00", end_time: "07:45", status: "completion_requested", completion_requested_at: ago(1), source: "direct_booking", came_from: "booking_link" }),
-        booking("master", { booking_date: day(-10), status: "completed", completed_at: ago(240), source: "request", request_id: req("Completed request"), came_from: "request" }),
+        booking("master", { booking_date: dayThisMonth(-10), status: "completed", completed_at: ago(240), source: "request", request_id: req("Completed request"), came_from: "request" }),
         booking("basic", { booking_date: day(20), status: "cancelled", cancelled_at: now, cancelled_by: id.customer, source: "direct_booking", came_from: "discover" }),
         booking("member1", { booking_date: day(15), status: "confirmed", studio_id: studio.id, payment_status: "pay_at_shop", payout_status: "not_ready", source: "direct_booking", came_from: "discover" }),
-        booking("member1", { booking_date: day(-7), status: "completed", completed_at: ago(160), studio_id: studio.id, payment_status: "pay_at_shop", source: "direct_booking", came_from: "regular" }),
+        booking("member1", { booking_date: dayThisMonth(-7), status: "completed", completed_at: ago(160), studio_id: studio.id, payment_status: "pay_at_shop", source: "direct_booking", came_from: "regular" }),
       ], { defaultToNull: false })
       .select("id, professional_id, status, booking_date"),
   );
@@ -391,7 +400,7 @@ async function seed() {
   await must(
     "insert shop appointments",
     db.from("shop_appointments").insert([
-      { studio_id: studio.id, professional_id: id.member2, created_by: id.owner, kind: "walk_in", client_name: "TEST Walk-in", service_name: "TEST Haircut", appointment_date: day(-3), start_time: "12:00", end_time: "12:45", price_cents: 4000, status: "completed", paid_with: "cash" },
+      { studio_id: studio.id, professional_id: id.member2, created_by: id.owner, kind: "walk_in", client_name: "TEST Walk-in", service_name: "TEST Haircut", appointment_date: dayThisMonth(-3), start_time: "12:00", end_time: "12:45", price_cents: 4000, status: "completed", paid_with: "cash" },
       { studio_id: studio.id, professional_id: id.manager, created_by: id.owner, kind: "phone", client_name: "TEST Phone Booking", service_name: "TEST Haircut", appointment_date: day(16), start_time: "14:00", end_time: "14:45", price_cents: 4000, status: "booked" },
     ], { defaultToNull: false }),
   );

@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { ChevronRight, UserPlus } from "lucide-react";
 import { STUDIO_MAX_COMMISSION_PERCENT } from "@/app/lib/commission";
+import { allowsArrangement, allowsBoothRent, allowsCommission, rentSummary } from "@/app/lib/shopPay";
 import { formatCad, studioFetch } from "./studioApi";
 import { Avatar, Button, Field, Section, Segmented, Sheet, Tag, fieldClass, panelClass } from "./ui";
 import { roleLabel, type SectionProps, type TeamMember } from "./types";
@@ -18,10 +19,12 @@ function rentStatus(status: string | null): { label: string; tone: "ink" | "mute
 }
 
 function payLine(m: TeamMember, isPlus: boolean, studioDefault: number) {
-  if (!isPlus) return null;
+  // The owner keeps their own bookings: there's no cut or rent to show.
+  if (!isPlus || m.role === "owner") return null;
   if (m.arrangement === "booth_rent" && m.rentCents) {
     return `Booth rent, ${formatCad(m.rentCents)} a ${m.rentInterval === "week" ? "week" : "month"}`;
   }
+  if (m.arrangement === "booth_rent") return "Booth rent, amount not set";
   const cut = m.commissionOverride ?? studioDefault;
   return `Commission, shop keeps ${cut}%`;
 }
@@ -39,6 +42,18 @@ export default function TeamView({ data, busy, run, setNotice, reload }: Section
   const active = team.filter((m) => m.status === "active");
   const invited = team.filter((m) => m.status === "invited");
   const myRow = team.find((m) => m.id === me.memberId);
+  // Booth rent at a glance, for whoever manages the shop.
+  const rent = rentSummary(active.map((m) => ({ arrangement: m.arrangement, status: m.status, rentStatus: m.rentStatus, role: m.role })));
+  const rentLine =
+    me.canManage && allowsBoothRent(studio.payModel || "commission") && rent.renters
+      ? [
+          `Booth rent: ${rent.paid} paid up`,
+          rent.overdue ? `${rent.overdue} overdue` : null,
+          rent.not_set_up ? `${rent.not_set_up} not set up yet` : null,
+        ]
+          .filter(Boolean)
+          .join(", ")
+      : null;
 
   return (
     <div className="space-y-12">
@@ -47,7 +62,14 @@ export default function TeamView({ data, busy, run, setNotice, reload }: Section
 
       <Section
         title="Your team"
-        description={me.canManage ? "Select someone to change their role, how they're paid, or to remove them." : undefined}
+        description={
+          me.canManage ? (
+            <>
+              Select someone to change their role, how they&apos;re paid, or to remove them.
+              {rentLine ? <span className="mt-1 block text-ink">{rentLine}.</span> : null}
+            </>
+          ) : undefined
+        }
         actions={
           me.canManage ? (
             <Button variant="primary" onClick={() => setInviting(true)}>
@@ -108,7 +130,8 @@ export default function TeamView({ data, busy, run, setNotice, reload }: Section
         </ul>
       </Section>
 
-      {me.canManage && isPlus && earnings ? (
+      {/* The shop's cut: nothing to show in a booth-rent-only shop. */}
+      {me.canManage && isPlus && earnings && allowsCommission(studio.payModel || "commission") ? (
         <div className="grid gap-px overflow-hidden rounded-2xl bg-hairline shadow-[0_0_0_1px_rgba(10,10,10,0.07)] sm:grid-cols-3">
           {[
             { label: "Shop's cut paid this month", value: formatCad(earnings.paidCents) },
@@ -232,6 +255,8 @@ function YourSpot({
             {paying ? "Manage rent" : failed ? "Update card" : "Set up rent payments"}
           </Button>
         </div>
+      ) : member.arrangement === "booth_rent" ? (
+        <p className="mt-4 text-sm text-neutral-600">You&apos;re on booth rent. The shop hasn&apos;t set the amount yet.</p>
       ) : null}
     </div>
   );
@@ -289,6 +314,9 @@ function InviteRow({
         <p className="truncate text-[15px] font-medium text-ink">{member.invitedEmail}</p>
         <p className="mt-0.5 text-[13px] text-neutral-500">
           {member.inviteExpired ? "Invite expired" : "Invite sent"}, as {roleLabel(member.role).toLowerCase()}
+          {member.arrangement === "booth_rent" && member.rentCents
+            ? `, on booth rent of ${formatCad(member.rentCents)} a ${member.rentInterval === "week" ? "week" : "month"}`
+            : null}
         </p>
       </div>
       <div className="ml-auto flex items-center gap-1">
@@ -465,10 +493,18 @@ function MemberSettings({
   const stats = member.profileId ? data.earnings?.byMember?.[member.profileId] : undefined;
 
   const [role, setRole] = useState<"member" | "manager">(member.role === "manager" ? "manager" : "member");
-  const [arrangement, setArrangement] = useState<"commission" | "booth_rent">(member.arrangement || "commission");
+  const model = studio.payModel || "commission";
+  const [arrangement, setArrangement] = useState<"commission" | "booth_rent">(
+    member.arrangement || (model === "booth_rent" ? "booth_rent" : "commission")
+  );
   const [cut, setCut] = useState(member.commissionOverride === null ? "" : String(member.commissionOverride));
-  const [rent, setRent] = useState(member.rentCents ? String(member.rentCents / 100) : "");
-  const [interval, setRentInterval] = useState<"week" | "month">(member.rentInterval || "week");
+  // A pro not yet on rent starts from the shop's default rent.
+  const startRent = member.rentCents ?? studio.defaultRentCents ?? null;
+  const [rent, setRent] = useState(startRent ? String(startRent / 100) : "");
+  const [interval, setRentInterval] = useState<"week" | "month">(member.rentInterval || studio.defaultRentInterval || "week");
+  // Only a shop with both offers the choice (or one with a pro still on the
+  // type it dropped, so they can be moved over).
+  const pickArrangement = model === "hybrid" || !allowsArrangement(model, member.arrangement || "commission");
 
   const editable = me.isOwner && member.role !== "owner";
   const canEditPay = editable && isPlus;
@@ -578,17 +614,19 @@ function MemberSettings({
 
       {editable && isPlus ? (
         <div className="space-y-4">
-          <Field label="How they're paid">
-            <Segmented
-              label="How they're paid"
-              value={arrangement}
-              onChange={setArrangement}
-              options={[
-                { value: "commission", label: "Commission" },
-                { value: "booth_rent", label: "Booth rent" },
-              ]}
-            />
-          </Field>
+          {pickArrangement ? (
+            <Field label="How they're paid">
+              <Segmented
+                label="How they're paid"
+                value={arrangement}
+                onChange={setArrangement}
+                options={[
+                  { value: "commission" as const, label: "Commission" },
+                  { value: "booth_rent" as const, label: "Booth rent" },
+                ].filter((o) => model === "hybrid" || allowsArrangement(model, o.value) || o.value === member.arrangement)}
+              />
+            </Field>
+          ) : null}
 
           {arrangement === "commission" ? (
             <Field
@@ -652,6 +690,8 @@ function MemberSettings({
             </Field>
           )}
         </div>
+      ) : editable && !allowsCommission(model) ? (
+        <p className="text-sm leading-6 text-neutral-500">Booth rent is collected on Studio Plus.</p>
       ) : editable ? (
         <Field
           label="Shop's cut"

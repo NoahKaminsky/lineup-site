@@ -1,18 +1,21 @@
 "use client";
 
-// Setting up a shop: four short steps, one screen each.
+// Setting up a shop: five short steps, one screen each.
 //   1. The shop: name, address, what it offers
 //   2. You: do you take clients yourself, or run the shop?
-//   3. Your team: invite pros by email (skippable)
-//   4. Plan (skippable)
-// The shop exists after step 2, so a pro invited in step 3 can join straight
-// away, and leaving mid-way lands on the shop's Today page.
+//   3. Pay: commission, booth rent, or both
+//   4. Your team: invite pros by email (skippable)
+//   5. Plan (skippable)
+// The shop exists after step 3, so a pro invited in step 4 can join straight
+// away (on the shop's pay), and leaving mid-way lands on the shop's Today page.
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Plus, Scissors, Store, X } from "lucide-react";
+import { ArrowLeft, Armchair, Percent, Plus, Scissors, Shuffle, Store, X } from "lucide-react";
+import { STUDIO_MAX_COMMISSION_PERCENT } from "@/app/lib/commission";
+import { PAY_MODEL_COPY, allowsBoothRent, allowsCommission, type PayModel, type RentInterval } from "@/app/lib/shopPay";
 import { studioFetch } from "./studioApi";
-import { AddressField, Button, ChipPicker, Field, fieldClass, panelClass, type PickedPlace } from "./ui";
+import { AddressField, Button, ChipPicker, Field, Segmented, fieldClass, panelClass, type PickedPlace } from "./ui";
 import { PlanPicker } from "./Plans";
 import type { RedirectTo } from "./StudioContext";
 import { TRADES, type NoticeValue, type StudioData } from "./types";
@@ -26,7 +29,12 @@ type Props = {
   redirectTo: RedirectTo;
 };
 
-const STEPS = ["Your shop", "You", "Your team", "Plan"] as const;
+const STEPS = ["Your shop", "You", "Pay", "Your team", "Plan"] as const;
+const PAY_ICONS: Record<PayModel, React.ReactNode> = {
+  commission: <Percent className="h-5 w-5" aria-hidden="true" />,
+  booth_rent: <Armchair className="h-5 w-5" aria-hidden="true" />,
+  hybrid: <Shuffle className="h-5 w-5" aria-hidden="true" />,
+};
 
 export default function ShopSetup({ data, busy, run, setNotice, reload, redirectTo }: Props) {
   const role = data?.role || null;
@@ -40,6 +48,10 @@ export default function ShopSetup({ data, busy, run, setNotice, reload, redirect
   const [takesClients, setTakesClients] = useState<boolean>(isPro);
   const [myTrades, setMyTrades] = useState<string[]>(() => data?.myTrades || []);
   const [emails, setEmails] = useState<string[]>(["", ""]);
+  const [payModel, setPayModel] = useState<PayModel>("commission");
+  const [cut, setCut] = useState("");
+  const [rent, setRent] = useState("");
+  const [rentInterval, setRentInterval] = useState<RentInterval>("week");
 
   async function accept(inviteId: string) {
     await run(`accept-${inviteId}`, async () => {
@@ -62,21 +74,45 @@ export default function ShopSetup({ data, busy, run, setNotice, reload, redirect
     setStep(1);
   }
 
-  async function createShop(e: React.FormEvent) {
+  function nextFromYou(e: React.FormEvent) {
     e.preventDefault();
     if (takesClients && !isPro && !myTrades.length) {
       return setNotice({ tone: "error", text: "Pick what you do so clients can book you." });
     }
+    setNotice(null);
+    setStep(2);
+  }
+
+  async function createShop(e: React.FormEvent) {
+    e.preventDefault();
+    const cutNumber = Number(cut);
+    if (allowsCommission(payModel) && (cut === "" || !Number.isFinite(cutNumber) || cutNumber < 0 || cutNumber > STUDIO_MAX_COMMISSION_PERCENT)) {
+      return setNotice({ tone: "error", text: `Set the shop's cut between 0% and ${STUDIO_MAX_COMMISSION_PERCENT}%.` });
+    }
+    const rentNumber = Number(rent);
+    if (allowsBoothRent(payModel) && rent !== "" && (!Number.isFinite(rentNumber) || rentNumber < 5 || rentNumber > 10000)) {
+      return setNotice({ tone: "error", text: "Set a rent between $5 and $10,000, or leave it blank for now." });
+    }
     await run("create", async () => {
       const res = await studioFetch("/api/studio", {
         method: "POST",
-        body: { name, place, trades, takesClients, myTrades: takesClients ? myTrades : [] },
+        body: {
+          name,
+          place,
+          trades,
+          takesClients,
+          myTrades: takesClients ? myTrades : [],
+          payModel,
+          ...(allowsCommission(payModel) ? { commissionPercent: cutNumber } : {}),
+          ...(allowsBoothRent(payModel) && rent !== "" ? { rentCents: Math.round(rentNumber * 100), rentInterval } : {}),
+        },
       });
       if (!res.ok) {
         setNotice({ tone: "error", text: res.data.error || "Could not set up your shop." });
         return;
       }
-      setStep(2);
+      setNotice(null);
+      setStep(3);
     });
   }
 
@@ -84,7 +120,7 @@ export default function ShopSetup({ data, busy, run, setNotice, reload, redirect
     e.preventDefault();
     const list = [...new Set(emails.map((x) => x.trim().toLowerCase()).filter(Boolean))];
     if (!list.length) {
-      setStep(3);
+      setStep(4);
       return;
     }
     await run("invite", async () => {
@@ -98,7 +134,7 @@ export default function ShopSetup({ data, busy, run, setNotice, reload, redirect
         return;
       }
       setNotice({ tone: "success", text: `${list.length === 1 ? "Invite" : `${list.length} invites`} sent.` });
-      setStep(3);
+      setStep(4);
     });
   }
 
@@ -142,7 +178,7 @@ export default function ShopSetup({ data, busy, run, setNotice, reload, redirect
 
       {/* Progress: a real sequence, so the steps are counted. */}
       <div className="flex items-center gap-3">
-        {step > 0 && step < 2 ? (
+        {step > 0 && step < 3 ? (
           <button
             type="button"
             onClick={() => setStep(step - 1)}
@@ -200,7 +236,7 @@ export default function ShopSetup({ data, busy, run, setNotice, reload, redirect
       ) : null}
 
       {step === 1 ? (
-        <form onSubmit={createShop} className="mt-10">
+        <form onSubmit={nextFromYou} className="mt-10">
           <h1 className="text-[2rem] font-semibold leading-[1.1] tracking-[-0.04em] sm:text-[2.25rem]">Do you take clients too?</h1>
           <p className="mt-3 text-[15px] leading-7 text-neutral-600">
             Either way you run the shop: the calendar, the team, payouts and settings. You can change this later.
@@ -226,13 +262,90 @@ export default function ShopSetup({ data, busy, run, setNotice, reload, redirect
               <ChipPicker label="What you do" options={TRADES} value={myTrades} onChange={setMyTrades} />
             </Field>
           ) : null}
-          <Button variant="primary" type="submit" loading={busy === "create"} className="mt-10 w-full sm:w-auto">
-            Create {name.trim() || "my shop"}
+          <Button variant="primary" type="submit" className="mt-10 w-full sm:w-auto">
+            Continue
           </Button>
         </form>
       ) : null}
 
       {step === 2 ? (
+        <form onSubmit={createShop} className="mt-10">
+          <h1 className="text-[2rem] font-semibold leading-[1.1] tracking-[-0.04em] sm:text-[2.25rem]">How does your team pay?</h1>
+          <p className="mt-3 text-[15px] leading-7 text-neutral-600">
+            You can change this later in Settings, and set each pro on their own in Team.
+          </p>
+          <div role="radiogroup" aria-label="How your team pays" className="mt-8 grid gap-3 sm:grid-cols-3">
+            {(["commission", "booth_rent", "hybrid"] as PayModel[]).map((m) => (
+              <ChoiceCard
+                key={m}
+                on={payModel === m}
+                onClick={() => setPayModel(m)}
+                icon={PAY_ICONS[m]}
+                title={PAY_MODEL_COPY[m].title}
+                body={PAY_MODEL_COPY[m].body}
+              />
+            ))}
+          </div>
+          <div className="mt-8 grid gap-6 sm:grid-cols-2">
+            {allowsCommission(payModel) ? (
+              <Field label="Shop's cut" htmlFor="setup-cut" hint="Of each booking, after LineUp's fee. Tips always go to the pro.">
+                <div className="relative w-36">
+                  <input
+                    id="setup-cut"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    max={STUDIO_MAX_COMMISSION_PERCENT}
+                    step="0.5"
+                    value={cut}
+                    onChange={(e) => setCut(e.target.value)}
+                    placeholder="40"
+                    className={`${fieldClass} pr-8 tabular-nums`}
+                  />
+                  <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-sm text-neutral-400">%</span>
+                </div>
+              </Field>
+            ) : null}
+            {allowsBoothRent(payModel) ? (
+              <Field label="Booth rent" htmlFor="setup-rent" optional hint="What new pros start on. Paid by card, straight to the shop.">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative w-32">
+                    <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-neutral-400">$</span>
+                    <input
+                      id="setup-rent"
+                      type="number"
+                      inputMode="decimal"
+                      min={5}
+                      max={10000}
+                      step="1"
+                      value={rent}
+                      onChange={(e) => setRent(e.target.value)}
+                      placeholder="250"
+                      className={`${fieldClass} pl-7 tabular-nums`}
+                    />
+                  </div>
+                  <Segmented
+                    label="How often rent is paid"
+                    size="sm"
+                    value={rentInterval}
+                    onChange={setRentInterval}
+                    options={[
+                      { value: "week", label: "Weekly" },
+                      { value: "month", label: "Monthly" },
+                    ]}
+                  />
+                </div>
+              </Field>
+            ) : null}
+          </div>
+          <p className="mt-6 text-sm leading-6 text-neutral-500">Commission and booth rent are collected on Studio Plus.</p>
+          <Button variant="primary" type="submit" loading={busy === "create"} className="mt-8 w-full sm:w-auto">
+            Create {name.trim() || "my shop"}
+          </Button>
+        </form>
+      ) : null}
+
+      {step === 3 ? (
         <form onSubmit={sendInvites} className="mt-10">
           <h1 className="text-[2rem] font-semibold leading-[1.1] tracking-[-0.04em] sm:text-[2.25rem]">Bring your team</h1>
           <p className="mt-3 text-[15px] leading-7 text-neutral-600">
@@ -277,14 +390,14 @@ export default function ShopSetup({ data, busy, run, setNotice, reload, redirect
             <Button variant="primary" type="submit" loading={busy === "invite"}>
               Send invites
             </Button>
-            <Button variant="ghost" onClick={() => setStep(3)}>
+            <Button variant="ghost" onClick={() => setStep(4)}>
               Skip for now
             </Button>
           </div>
         </form>
       ) : null}
 
-      {step === 3 ? (
+      {step === 4 ? (
         <div className="mt-10">
           <h1 className="text-[2rem] font-semibold leading-[1.1] tracking-[-0.04em] sm:text-[2.25rem]">Switch it on</h1>
           <p className="mt-3 text-[15px] leading-7 text-neutral-600">
@@ -326,6 +439,7 @@ function ChoiceCard({
       type="button"
       role="radio"
       aria-checked={on}
+      aria-label={`${title}. ${body}`}
       onClick={onClick}
       className={`flex flex-col items-start gap-3 rounded-2xl p-5 text-left transition-[background-color,box-shadow] duration-150 ${
         on ? "bg-ink text-white" : `${panelClass} text-ink hover:shadow-[0_0_0_1px_rgba(10,10,10,0.2)]`

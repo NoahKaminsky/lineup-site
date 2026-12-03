@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUser, getServiceSupabase, isSameOriginRequest } from "@/app/lib/serverSupabase";
-import { getStudioForUser, hashInviteToken, syncStudioMemberPlans, errorMessage } from "@/app/lib/studios";
+import { getShopPay, getStudioForUser, hashInviteToken, syncStudioMemberPlans, errorMessage } from "@/app/lib/studios";
+import { inviteArrangementFix } from "@/app/lib/shopPay";
 
 // GET  /api/studio/join?token=…   — which studio an invite link is for.
 // POST /api/studio/join { token } or { inviteId } — accept it.
@@ -152,9 +153,16 @@ export async function POST(req: Request) {
       );
     }
 
+    // If the shop changed how it pays since the invite went out, the pro
+    // joins on what it offers now.
+    const pay = await getShopPay(supabase, invite.studioId);
+    const { data: pending } = await supabase.from("studio_members").select("arrangement").eq("id", invite.id).maybeSingle();
+    const payFix = inviteArrangementFix(pay.payModel, pay.defaultRent, pending?.arrangement ?? null);
+
     const { data: joined, error } = await supabase
       .from("studio_members")
       .update({
+        ...(payFix || {}),
         profile_id: user.id,
         status: "active",
         joined_at: new Date().toISOString(),

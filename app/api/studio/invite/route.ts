@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUser, getServiceSupabase, isSameOriginRequest } from "@/app/lib/serverSupabase";
 import { createEmailLayout, escapeHtml, sendEmail } from "@/app/lib/email";
-import { INVITE_TTL_DAYS, getStudioForUser, newInviteToken, errorMessage } from "@/app/lib/studios";
+import { INVITE_TTL_DAYS, getShopPay, getStudioForUser, newInviteToken, errorMessage } from "@/app/lib/studios";
+import { startingArrangement } from "@/app/lib/shopPay";
 import { getSiteUrl } from "@/app/lib/siteUrl";
 
 // POST /api/studio/invite { email, role?, resendMemberId? }
@@ -115,8 +116,11 @@ export async function POST(req: Request) {
         .eq("id", rowId);
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     } else {
+      const pay = await getShopPay(supabase, ctx.studio.id);
       const { error } = await supabase.from("studio_members").insert({
         studio_id: ctx.studio.id,
+        // A booth-rent shop puts new pros on its default rent.
+        ...startingArrangement(pay.payModel, pay.defaultRent),
         role,
         status: "invited",
         invited_email: email,
