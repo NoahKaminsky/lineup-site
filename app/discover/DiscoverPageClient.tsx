@@ -22,6 +22,7 @@ import { Compass } from "lucide-react";
 import { Photo } from "@/app/components/Photo";
 import { TITLE } from "@/app/components/ui";
 import { buttonClass } from "@/app/components/ui";
+import { withProLocations } from "@/app/lib/proLocations";
 
 type ProfileRow = {
   id: string;
@@ -536,7 +537,7 @@ export default function DiscoverPageClient({ initialCards }: DiscoverPageClientP
         const { data: profilesData, error: profilesError } = await supabase
           .from("profiles")
           .select(
-            "id, full_name, username, avatar_url, banner_url, role, professional_type, professional_types, location, formatted_address, location_lat, location_lng, bio, instagram_handle, business_name, service_modes, specialties, direct_booking_enabled, public_availability_enabled, default_appointment_duration, subscription_plan, subscription_status, is_featured, is_founding_artist, verification_status, verification_track, verified_until"
+            "id, full_name, username, avatar_url, banner_url, role, professional_type, professional_types, location, bio, instagram_handle, business_name, service_modes, specialties, direct_booking_enabled, public_availability_enabled, default_appointment_duration, subscription_plan, subscription_status, is_featured, is_founding_artist, verification_status, verification_track, verified_until"
           );
 
         if (profilesError) {
@@ -547,8 +548,9 @@ export default function DiscoverPageClient({ initialCards }: DiscoverPageClientP
 
         // Only credential-verified professionals are listed — anyone unverified,
         // pending, rejected, or past their expiry stays out of Explore.
-        const professionals = ((profilesData || []) as ProfileRow[]).filter(
-          (profile) => isProfessionalRole(profile.role) && isVerifiedNow(profile)
+        const professionals = await withProLocations(
+          supabase,
+          ((profilesData || []) as ProfileRow[]).filter((profile) => isProfessionalRole(profile.role) && isVerifiedNow(profile))
         );
 
         const professionalIds = professionals.map((profile) => profile.id);

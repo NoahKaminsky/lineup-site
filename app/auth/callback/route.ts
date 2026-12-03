@@ -69,7 +69,7 @@ export async function GET(request: Request) {
     }
 
     const { data: profile } = await supabase
-      .from("profiles")
+      .rpc("my_profile")
       .select(
         "full_name, role, professional_type, professional_types, terms_accepted, privacy_accepted"
       )

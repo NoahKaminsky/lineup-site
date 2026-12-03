@@ -221,7 +221,7 @@ export async function getInitialWorkData(): Promise<WorkInitialResult> {
 
   try {
     const { data: profileData, error: profileError } = await supabase
-      .from("profiles")
+      .rpc("my_profile")
       .select("id, email, full_name, role, avatar_url, professional_type, professional_types, service_modes, is_demo")
       .eq("id", user.id)
       .single();
@@ -249,7 +249,7 @@ async function getProfileMap(
   profileIds: string[]
 ) {
   if (profileIds.length === 0) return new Map<string, Profile>();
-  const { data } = await supabase.from("profiles").select("id, email, full_name, role, avatar_url").in("id", profileIds);
+  const { data } = await supabase.from("profiles").select("id, full_name, role, avatar_url").in("id", profileIds);
   return new Map(((data || []) as Profile[]).map((item) => [item.id, item]));
 }
 

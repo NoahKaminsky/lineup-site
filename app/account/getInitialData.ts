@@ -76,7 +76,7 @@ export async function getInitialAccountData(): Promise<AccountInitialResult> {
 
   try {
     const { data: profile, error: profileError } = await supabase
-      .from("profiles")
+      .rpc("my_profile")
       .select(
         "id, email, full_name, username, role, professional_type, professional_types, location, avatar_url, banner_url, bio, instagram_handle, business_name, specialties, stripe_account_id, stripe_onboarding_complete, stripe_charges_enabled, stripe_payouts_enabled, subscription_status, subscription_plan, email_request_notifications, email_offer_notifications"
       )

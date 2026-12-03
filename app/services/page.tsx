@@ -666,14 +666,14 @@ export default function ServicesPage() {
       }
 
       const { data: profileData, error: profileError } = await supabase
-        .from("profiles")
+        .rpc("my_profile")
         .select(
           // "*" so service_radius_km is included once the service-area
           // migration has run, without breaking before it has.
           "*"
         )
         .eq("id", user.id)
-        .single();
+        .single<Profile>();
 
       if (profileError || !profileData) {
         setMessage("Could not load profile.");
@@ -708,7 +708,7 @@ export default function ServicesPage() {
 
       // Separate queries: errors just mean 20261105_shop_location.sql hasn't run.
       const [{ data: sourceRow }, { data: homeRow }] = await Promise.all([
-        supabase.from("profiles").select("location_source").eq("id", user.id).maybeSingle(),
+        supabase.rpc("my_profile").select("location_source").eq("id", user.id).maybeSingle(),
         supabase.from("professional_home_base").select("address, place_id, lat, lng").eq("profile_id", user.id).maybeSingle(),
       ]);
       setShopLocked((sourceRow as { location_source?: string | null } | null)?.location_source === "studio");

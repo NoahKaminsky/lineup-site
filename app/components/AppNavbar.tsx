@@ -317,7 +317,7 @@ function NavbarComponent() {
         }
 
         const { data } = await supabase
-          .from("profiles")
+          .rpc("my_profile")
           .select("id, role, full_name, avatar_url, is_admin, subscription_plan, subscription_status")
           .eq("id", user.id)
           .maybeSingle();

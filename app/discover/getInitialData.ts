@@ -9,6 +9,7 @@
 import { createSupabaseServerClient } from "@/app/lib/serverSupabase";
 import { isVerifiedNow } from "@/app/lib/verificationRules";
 import { busyTimesAsBookingRows, getBusyTimes } from "@/app/lib/busyTimes";
+import { withProLocations } from "@/app/lib/proLocations";
 
 type ProfileRow = {
   id: string;
@@ -171,13 +172,14 @@ export async function getInitialDiscoverData(): Promise<DiscoverInitialResult> {
     const { data: profilesData, error: profilesError } = await supabase
       .from("profiles")
       .select(
-        "id, full_name, username, avatar_url, banner_url, role, professional_type, professional_types, location, formatted_address, location_lat, location_lng, bio, instagram_handle, business_name, service_modes, specialties, direct_booking_enabled, public_availability_enabled, default_appointment_duration, subscription_plan, subscription_status, is_featured, is_founding_artist, verification_status, verification_track, verified_until"
+        "id, full_name, username, avatar_url, banner_url, role, professional_type, professional_types, location, bio, instagram_handle, business_name, service_modes, specialties, direct_booking_enabled, public_availability_enabled, default_appointment_duration, subscription_plan, subscription_status, is_featured, is_founding_artist, verification_status, verification_track, verified_until"
       );
 
     if (profilesError) throw new Error(profilesError.message);
 
-    const professionals = ((profilesData || []) as ProfileRow[]).filter(
-      (profile) => isProfessionalRole(profile.role) && isVerifiedNow(profile)
+    const professionals = await withProLocations(
+      supabase,
+      ((profilesData || []) as ProfileRow[]).filter((profile) => isProfessionalRole(profile.role) && isVerifiedNow(profile))
     );
 
     if (professionals.length === 0) return { kind: "ok", cards: [] };

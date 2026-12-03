@@ -17,11 +17,12 @@ export function useMyServiceArea(userId: string | null | undefined, enabled = tr
     if (!userId || !enabled) return;
     let cancelled = false;
     supabase
-      .from("profiles")
+      .rpc("my_profile")
       .select("*")
       .eq("id", userId)
       .maybeSingle()
-      .then(({ data }) => {
+      .then(({ data: row }) => {
+        const data = row as { location_lat?: number | null; location_lng?: number | null; service_radius_km?: number | null } | null;
         if (cancelled || !data) return;
         setArea({
           location_lat: data.location_lat ?? null,

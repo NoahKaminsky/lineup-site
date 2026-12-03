@@ -66,7 +66,7 @@ export default function OnboardingPage() {
       }
 
       const { data: profile, error } = await supabase
-        .from("profiles")
+        .rpc("my_profile")
         .select(
           "full_name, role, professional_type, professional_types, terms_accepted, privacy_accepted, marketing_consent"
         )
@@ -198,31 +198,34 @@ export default function OnboardingPage() {
     const primaryProfessionalType =
       savedRole === "professional" ? professionalTypes[0] ?? null : null;
 
-    const { error } = await supabase.from("profiles").upsert(
-      {
-        id: user.id,
-        email: user.email,
-        full_name: name.trim(),
-        role: savedRole,
-        professional_type: primaryProfessionalType,
-        professional_types: savedRole === "professional" ? professionalTypes : [],
-        terms_accepted: acceptedTerms,
-        terms_accepted_at: acceptedTerms ? now : null,
-        privacy_accepted: acceptedPrivacy,
-        privacy_accepted_at: acceptedPrivacy ? now : null,
-        marketing_consent: marketingConsent,
-        marketing_consent_at: marketingConsent ? now : null,
-        marketing_consent_source: marketingConsent ? "account_creation" : null,
-        unsubscribed_from_marketing: false,
-        formatted_address: location.formattedAddress,
-        location_lat: location.lat,
-        location_lng: location.lng,
-        location_place_id: location.placeId || null,
-        phone_number: cleanPhoneNumber || null,
-        sms_notifications_enabled: cleanPhoneNumber ? smsNotificationsEnabled : false,
-      },
-      { onConflict: "id" }
-    );
+    // Insert or update by hand: an upsert has to read the row back, and a
+    // profile's private fields can't be read through the public API.
+    const { data: existing } = await supabase.rpc("my_profile").select("id").maybeSingle();
+    const fields = {
+      id: user.id,
+      email: user.email,
+      full_name: name.trim(),
+      role: savedRole,
+      professional_type: primaryProfessionalType,
+      professional_types: savedRole === "professional" ? professionalTypes : [],
+      terms_accepted: acceptedTerms,
+      terms_accepted_at: acceptedTerms ? now : null,
+      privacy_accepted: acceptedPrivacy,
+      privacy_accepted_at: acceptedPrivacy ? now : null,
+      marketing_consent: marketingConsent,
+      marketing_consent_at: marketingConsent ? now : null,
+      marketing_consent_source: marketingConsent ? "account_creation" : null,
+      unsubscribed_from_marketing: false,
+      formatted_address: location.formattedAddress,
+      location_lat: location.lat,
+      location_lng: location.lng,
+      location_place_id: location.placeId || null,
+      phone_number: cleanPhoneNumber || null,
+      sms_notifications_enabled: cleanPhoneNumber ? smsNotificationsEnabled : false,
+    };
+    const { error } = existing
+      ? await supabase.from("profiles").update(fields).eq("id", user.id)
+      : await supabase.from("profiles").insert(fields);
 
     setSaving(false);
 
