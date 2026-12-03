@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUser, getServiceSupabase, isSameOriginRequest } from "@/app/lib/serverSupabase";
-import { SLUG_RE, getStudioForUser, parseCommissionPercent, errorMessage, syncStudioMemberPlans } from "@/app/lib/studios";
+import { SLUG_RE, getShopPay, getStudioForUser, parseCommissionPercent, errorMessage, syncStudioMemberPlans } from "@/app/lib/studios";
 import { cleanTrades, parsePlace, setTakesClients } from "@/app/lib/shopAccount";
-import { membersOutsideModel, outsideModelMessage, parsePayModel, parseRent } from "@/app/lib/shopPay";
+import { inviteArrangementFix, membersOutsideModel, outsideModelMessage, parsePayModel, parseRent } from "@/app/lib/shopPay";
 
 // PATCH /api/studio/settings { name?, commissionPercent?, payModel?,
 //   defaultRentCents?, defaultRentInterval?, place?, trades?, ... }
@@ -129,6 +129,21 @@ export async function PATCH(req: Request) {
     if (error) {
       if (error.code === "23505") return NextResponse.json({ error: "That link is taken. Try another." }, { status: 409 });
       return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    // Pending invites on a pay type the shop just dropped move to what a new
+    // invite starts on, so nobody joins on a type the shop doesn't offer.
+    if (update.pay_model && update.pay_model !== "hybrid") {
+      const pay = await getShopPay(supabase, ctx.studio.id);
+      const { data: invites } = await supabase
+        .from("studio_members")
+        .select("id, arrangement")
+        .eq("studio_id", ctx.studio.id)
+        .eq("status", "invited");
+      for (const inv of invites || []) {
+        const fix = inviteArrangementFix(pay.payModel, pay.defaultRent, inv.arrangement);
+        if (fix) await supabase.from("studio_members").update(fix).eq("id", inv.id).eq("status", "invited");
+      }
     }
 
     // New shop address: everyone on the team shows it.

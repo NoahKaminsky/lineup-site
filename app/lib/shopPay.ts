@@ -37,17 +37,28 @@ export function parseRent(cents: unknown, interval: unknown): { cents: number; i
   return { cents: n, interval: i };
 }
 
-// What a pro invited to the shop starts on. A booth-rent shop with a
-// default rent puts them straight on it; everyone else starts on commission
-// (a hybrid shop switches pros to rent one by one).
+// What a pro invited to the shop starts on. A booth-rent shop puts them on
+// booth rent (at its default rent, or with the amount left for the owner to
+// set); everyone else starts on commission (a hybrid shop switches pros to
+// rent one by one).
 export function startingArrangement(
   model: PayModel,
   defaultRent: { cents: number; interval: RentInterval } | null
 ): { arrangement: Arrangement; rent_cents: number | null; rent_interval: RentInterval | null } {
-  if (model === "booth_rent" && defaultRent) {
-    return { arrangement: "booth_rent", rent_cents: defaultRent.cents, rent_interval: defaultRent.interval };
+  if (model === "booth_rent") {
+    return { arrangement: "booth_rent", rent_cents: defaultRent?.cents ?? null, rent_interval: defaultRent?.interval ?? null };
   }
   return { arrangement: "commission", rent_cents: null, rent_interval: null };
+}
+
+// A pending invite whose pay type the shop no longer offers is moved to
+// what a new invite would start on. Null when it's still fine as it is.
+export function inviteArrangementFix(
+  model: PayModel,
+  defaultRent: { cents: number; interval: RentInterval } | null,
+  arrangement: Arrangement | null
+) {
+  return allowsArrangement(model, arrangement || "commission") ? null : startingArrangement(model, defaultRent);
 }
 
 type MemberLike = { name: string | null; role: string; status: string; arrangement: Arrangement | null };

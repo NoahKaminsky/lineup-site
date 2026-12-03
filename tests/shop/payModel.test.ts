@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   allowsArrangement,
+  inviteArrangementFix,
   allowsBoothRent,
   allowsCommission,
   membersOutsideModel,
@@ -41,10 +42,11 @@ describe("shop pay model", () => {
     expect(parseRent(25000, null)).toBe("invalid");
   });
 
-  it("puts new pros in a booth-rent shop on its default rent", () => {
+  it("puts new pros in a booth-rent shop on booth rent, at its default rent if set", () => {
     const rent = { cents: 25000, interval: "week" as const };
     expect(startingArrangement("booth_rent", rent)).toEqual({ arrangement: "booth_rent", rent_cents: 25000, rent_interval: "week" });
-    expect(startingArrangement("booth_rent", null).arrangement).toBe("commission");
+    // No default rent yet: still booth rent, with the amount left to set.
+    expect(startingArrangement("booth_rent", null)).toEqual({ arrangement: "booth_rent", rent_cents: null, rent_interval: null });
     expect(startingArrangement("hybrid", rent).arrangement).toBe("commission");
     expect(startingArrangement("commission", rent)).toEqual({ arrangement: "commission", rent_cents: null, rent_interval: null });
   });
@@ -71,6 +73,18 @@ describe("switching a shop's pay type", () => {
     const many = ["A", "B", "C", "D", "E"].map((name) => ({ name, role: "member", status: "active", arrangement: "commission" as const }));
     expect(outsideModelMessage("booth_rent", many)).toBe("A, B, C and 2 more are on commission. Switch them all to booth rent in Team first.");
     expect(outsideModelMessage("hybrid", [])).toBeNull();
+  });
+});
+
+describe("pending invites after the shop changes how it pays", () => {
+  const rent = { cents: 25000, interval: "week" as const };
+  it("moves an invite off a dropped pay type, leaves the rest alone", () => {
+    expect(inviteArrangementFix("commission", rent, "booth_rent")).toEqual({ arrangement: "commission", rent_cents: null, rent_interval: null });
+    expect(inviteArrangementFix("booth_rent", rent, "commission")).toEqual({ arrangement: "booth_rent", rent_cents: 25000, rent_interval: "week" });
+    expect(inviteArrangementFix("booth_rent", null, "commission")).toEqual({ arrangement: "booth_rent", rent_cents: null, rent_interval: null });
+    expect(inviteArrangementFix("hybrid", rent, "booth_rent")).toBeNull();
+    expect(inviteArrangementFix("commission", rent, "commission")).toBeNull();
+    expect(inviteArrangementFix("commission", rent, null)).toBeNull();
   });
 });
 

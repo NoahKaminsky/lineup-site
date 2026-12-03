@@ -24,6 +24,7 @@ function payLine(m: TeamMember, isPlus: boolean, studioDefault: number) {
   if (m.arrangement === "booth_rent" && m.rentCents) {
     return `Booth rent, ${formatCad(m.rentCents)} a ${m.rentInterval === "week" ? "week" : "month"}`;
   }
+  if (m.arrangement === "booth_rent") return "Booth rent, amount not set";
   const cut = m.commissionOverride ?? studioDefault;
   return `Commission, shop keeps ${cut}%`;
 }
@@ -254,6 +255,8 @@ function YourSpot({
             {paying ? "Manage rent" : failed ? "Update card" : "Set up rent payments"}
           </Button>
         </div>
+      ) : member.arrangement === "booth_rent" ? (
+        <p className="mt-4 text-sm text-neutral-600">You&apos;re on booth rent. The shop hasn&apos;t set the amount yet.</p>
       ) : null}
     </div>
   );
