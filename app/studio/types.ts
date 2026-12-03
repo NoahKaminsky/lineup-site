@@ -59,6 +59,10 @@ export type StudioData = {
     live: boolean;
     periodEnd: string | null;
     commissionPercent: number;
+    // How the team is paid (Settings › Payments).
+    payModel?: "commission" | "booth_rent" | "hybrid";
+    defaultRentCents?: number | null;
+    defaultRentInterval?: "week" | "month" | null;
     hasBilling: boolean;
     // The sample shop used for pitches: no plan changes or payouts.
     demo?: boolean;

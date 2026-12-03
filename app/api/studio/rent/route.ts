@@ -6,12 +6,14 @@ import {
   MEMBER_COLUMNS,
   cancelRent,
   errorMessage,
+  getShopPay,
   getStudioForUser,
   isLiveStatus,
   isStudioLive,
   type StudioMemberRow,
 } from "@/app/lib/studios";
 import { getSiteUrl } from "@/app/lib/siteUrl";
+import { allowsArrangement } from "@/app/lib/shopPay";
 
 // PATCH /api/studio/rent { memberId, arrangement, rentCents?, rentInterval? }
 //   Owner only (Studio Plus): put a pro on commission or booth rent.
@@ -44,6 +46,20 @@ export async function PATCH(req: Request) {
       .eq("status", "active")
       .maybeSingle<StudioMemberRow>();
     if (!member) return NextResponse.json({ error: "Team member not found." }, { status: 404 });
+
+    // Only the pay types the shop offers (Settings › Payments).
+    const { payModel } = await getShopPay(supabase, ctx.studio.id);
+    if ((body?.arrangement === "commission" || body?.arrangement === "booth_rent") && !allowsArrangement(payModel, body.arrangement)) {
+      return NextResponse.json(
+        {
+          error:
+            body.arrangement === "booth_rent"
+              ? "Your shop is set to commission only. Turn on booth rent in Settings › Payments first."
+              : "Your shop is set to booth rent only. Turn on commission in Settings › Payments first.",
+        },
+        { status: 400 }
+      );
+    }
 
     if (body?.arrangement === "commission") {
       // Their rent stops at the end of what they've already paid for.

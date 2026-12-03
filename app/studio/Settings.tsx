@@ -8,6 +8,7 @@ import Link from "next/link";
 import { buttonClass } from "@/app/components/ui";
 import { STUDIO_MAX_COMMISSION_PERCENT } from "@/app/lib/commission";
 import { STUDIO_PLANS } from "@/app/lib/plans";
+import { PAY_MODEL_COPY, allowsBoothRent, allowsCommission, type PayModel, type RentInterval } from "@/app/lib/shopPay";
 import { studioFetch } from "./studioApi";
 import { AddressField, Button, ChipPicker, Field, Segmented, Tag, Toggle, fieldClass, type PickedPlace } from "./ui";
 import { PlanPicker } from "./Plans";
@@ -35,6 +36,13 @@ export default function SettingsView({ data, busy, run, setNotice, reload, redir
   const [slug, setSlug] = useState(studio.slug || "");
   const [tagline, setTagline] = useState(studio.tagline || "");
   const [commission, setCommission] = useState(String(studio.commissionPercent));
+  const [payModel, setPayModel] = useState<PayModel>(studio.payModel || "commission");
+  const [rent, setRent] = useState(studio.defaultRentCents ? String(studio.defaultRentCents / 100) : "");
+  const [rentInterval, setRentInterval] = useState<RentInterval>(studio.defaultRentInterval || "week");
+  const rentChanged =
+    allowsBoothRent(payModel) &&
+    (Math.round(Number(rent || 0) * 100) !== (studio.defaultRentCents || 0) ||
+      (rent !== "" && rentInterval !== (studio.defaultRentInterval || "week")));
   const [payAtShop, setPayAtShop] = useState(studio.payAtShop);
   const [noShowFee, setNoShowFee] = useState(String(studio.noShowFeePercent));
   // undefined = unchanged; null = cleared or mid-typing.
@@ -47,6 +55,8 @@ export default function SettingsView({ data, busy, run, setNotice, reload, redir
     slug !== (studio.slug || "") ||
     tagline !== (studio.tagline || "") ||
     Number(commission || 0) !== studio.commissionPercent ||
+    payModel !== (studio.payModel || "commission") ||
+    rentChanged ||
     payAtShop !== studio.payAtShop ||
     Number(noShowFee || 0) !== studio.noShowFeePercent ||
     !!place ||
@@ -62,6 +72,8 @@ export default function SettingsView({ data, busy, run, setNotice, reload, redir
           slug,
           tagline,
           commissionPercent: commission === "" ? 0 : Number(commission),
+          ...(payModel !== (studio.payModel || "commission") ? { payModel } : {}),
+          ...(rentChanged ? { defaultRentCents: rent === "" ? null : Math.round(Number(rent) * 100), defaultRentInterval: rent === "" ? null : rentInterval } : {}),
           payAtShop,
           noShowFeePercent: noShowFee === "" ? 0 : Number(noShowFee),
           ...(place ? { place } : {}),
@@ -126,34 +138,88 @@ export default function SettingsView({ data, busy, run, setNotice, reload, redir
 
         <Group
           title="Payments"
-          description="Commission and how clients pay."
+          description="How your team pays the shop, and how clients pay."
         >
-          <Field
-            label="Shop's cut"
-            htmlFor="s-cut"
-            hint={
-              <>
-                The shop&apos;s share of each booking paid through LineUp, after LineUp&apos;s fee. Tips always go to the pro. Change it
-                for one pro from their profile in Team.
-                {isPlus ? null : " Takes effect on Studio Plus."}
-              </>
-            }
-          >
-            <div className="relative w-36">
-              <input
-                id="s-cut"
-                type="number"
-                inputMode="decimal"
-                min={0}
-                max={STUDIO_MAX_COMMISSION_PERCENT}
-                step="0.5"
-                value={commission}
-                onChange={(e) => setCommission(e.target.value)}
-                className={`${fieldClass} pr-8 tabular-nums`}
-              />
-              <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-sm text-neutral-400">%</span>
-            </div>
+          <Field label="How your team pays" hint={PAY_MODEL_COPY[payModel].body}>
+            <Segmented
+              label="How your team pays"
+              value={payModel}
+              onChange={setPayModel}
+              options={(["commission", "booth_rent", "hybrid"] as PayModel[]).map((m) => ({ value: m, label: PAY_MODEL_COPY[m].title }))}
+            />
           </Field>
+
+          {allowsCommission(payModel) ? (
+            <Field
+              label="Shop's cut"
+              htmlFor="s-cut"
+              hint={
+                <>
+                  The shop&apos;s share of each booking paid through LineUp, after LineUp&apos;s fee. Tips always go to the pro. Change it
+                  for one pro from their profile in Team.
+                  {isPlus ? null : " Takes effect on Studio Plus."}
+                </>
+              }
+            >
+              <div className="relative w-36">
+                <input
+                  id="s-cut"
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  max={STUDIO_MAX_COMMISSION_PERCENT}
+                  step="0.5"
+                  value={commission}
+                  onChange={(e) => setCommission(e.target.value)}
+                  className={`${fieldClass} pr-8 tabular-nums`}
+                />
+                <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-sm text-neutral-400">%</span>
+              </div>
+            </Field>
+          ) : null}
+
+          {allowsBoothRent(payModel) ? (
+            <Field
+              label="Booth rent for new pros"
+              htmlFor="s-rent"
+              optional
+              hint={
+                <>
+                  What a pro you invite starts on{payModel === "hybrid" ? " when you switch them to booth rent" : ""}. Change it for one pro from
+                  their profile in Team. Paid by card, straight to the shop.
+                  {isPlus ? null : " Collected on Studio Plus."}
+                </>
+              }
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative w-32">
+                  <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-neutral-400">$</span>
+                  <input
+                    id="s-rent"
+                    type="number"
+                    inputMode="decimal"
+                    min={5}
+                    max={10000}
+                    step="1"
+                    value={rent}
+                    onChange={(e) => setRent(e.target.value)}
+                    placeholder="250"
+                    className={`${fieldClass} pl-7 tabular-nums`}
+                  />
+                </div>
+                <Segmented
+                  label="How often rent is paid"
+                  size="sm"
+                  value={rentInterval}
+                  onChange={setRentInterval}
+                  options={[
+                    { value: "week", label: "Weekly" },
+                    { value: "month", label: "Monthly" },
+                  ]}
+                />
+              </div>
+            </Field>
+          ) : null}
 
           <Toggle
             checked={payAtShop}

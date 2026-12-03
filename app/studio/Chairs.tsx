@@ -281,6 +281,7 @@ export default function ChairsView({ data, busy, run, setNotice }: SectionProps)
       </Section>
 
       <PostOpeningSheet
+        studio={data.studio!}
         open={posting}
         busy={busy}
         run={run}
@@ -302,6 +303,7 @@ export default function ChairsView({ data, busy, run, setNotice }: SectionProps)
 }
 
 function PostOpeningSheet({
+  studio,
   open,
   busy,
   run,
@@ -309,6 +311,7 @@ function PostOpeningSheet({
   onClose,
   onPosted,
 }: {
+  studio: NonNullable<SectionProps["data"]["studio"]>;
   open: boolean;
   busy: string | null;
   run: SectionProps["run"];
@@ -316,11 +319,13 @@ function PostOpeningSheet({
   onClose: () => void;
   onPosted: (notified: number) => Promise<void>;
 }) {
+  // Starts from how the shop pays (Settings › Payments).
+  const model = studio.payModel || "commission";
   const [title, setTitle] = useState("");
   const [trades, setTrades] = useState<string[]>([]);
-  const [arrangement, setArrangement] = useState<"either" | "booth_rent" | "commission">("either");
-  const [rent, setRent] = useState("");
-  const [rentInterval, setRentInterval] = useState<"week" | "month">("week");
+  const [arrangement, setArrangement] = useState<"either" | "booth_rent" | "commission">(model === "hybrid" ? "either" : model);
+  const [rent, setRent] = useState(studio.defaultRentCents ? String(studio.defaultRentCents / 100) : "");
+  const [rentInterval, setRentInterval] = useState<"week" | "month">(studio.defaultRentInterval || "week");
   const [split, setSplit] = useState("");
   const [from, setFrom] = useState("");
   const [description, setDescription] = useState("");

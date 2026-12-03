@@ -13,10 +13,13 @@ import {
   errorMessage,
   uniqueStudioSlug,
   getStudioPlace,
+  getShopPay,
+  parseCommissionPercent,
   takesClients,
   STUDIO_MIN_PROS,
 } from "@/app/lib/studios";
 import { cleanTrades, parsePlace } from "@/app/lib/shopAccount";
+import { parsePayModel, parseRent } from "@/app/lib/shopPay";
 import { PROFESSION_LABELS } from "@/app/lib/verificationRules";
 
 // GET  /api/studio  — everything the /studio page shows for the signed-in user.
@@ -76,6 +79,7 @@ export async function GET(req: Request) {
 
     // These don't depend on anything below, so start them now.
     const placePromise = getStudioPlace(supabase, studio.id);
+    const payPromise = getShopPay(supabase, studio.id);
     // Separate query: errors just mean the pay-at-shop migration hasn't run.
     const payAtShopPromise = supabase
       .from("studios")
@@ -341,7 +345,7 @@ export async function GET(req: Request) {
 
     earnings = await earningsPromise;
 
-    const [place, { data: payAtShop }, payoutsResult] = await Promise.all([placePromise, payAtShopPromise, payoutsPromise]);
+    const [place, { data: payAtShop }, payoutsResult, shopPay] = await Promise.all([placePromise, payAtShopPromise, payoutsPromise, payPromise]);
     payouts = payoutsResult;
 
     return NextResponse.json({
@@ -363,6 +367,9 @@ export async function GET(req: Request) {
         minPros: STUDIO_MIN_PROS,
         periodEnd: studio.subscription_current_period_end,
         commissionPercent: Number(studio.commission_percent),
+        payModel: shopPay.payModel,
+        defaultRentCents: shopPay.defaultRent?.cents ?? null,
+        defaultRentInterval: shopPay.defaultRent?.interval ?? null,
         hasBilling: !!studio.stripe_customer_id,
         demo: !!studio.is_demo,
         slug: studio.slug,
@@ -384,7 +391,8 @@ export async function GET(req: Request) {
   }
 }
 
-// POST /api/studio { name, place?, trades?, takesClients?, myTrades? }
+// POST /api/studio { name, place?, trades?, takesClients?, myTrades?,
+//                   payModel?, commissionPercent?, rentCents?, rentInterval? }
 // Sets up the whole shop in one go. Anyone signed in as a shop or a pro can
 // open one; a shop-only owner who says they take clients becomes a pro in
 // the trades they pick.
@@ -404,6 +412,13 @@ export async function POST(req: Request) {
     if (place === "invalid") return NextResponse.json({ error: "Pick the shop's address from the list." }, { status: 400 });
     const trades = cleanTrades(body?.trades);
     const myTrades = cleanTrades(body?.myTrades);
+    // How the team is paid. Missing = commission at the usual default.
+    const payModel = body?.payModel === undefined ? "commission" : parsePayModel(body.payModel);
+    if (!payModel) return NextResponse.json({ error: "Pick how your team is paid." }, { status: 400 });
+    const commission = body?.commissionPercent === undefined ? null : parseCommissionPercent(body.commissionPercent);
+    if (commission === "invalid") return NextResponse.json({ error: "Commission must be between 0% and 70%." }, { status: 400 });
+    const rent = payModel === "commission" ? null : parseRent(body?.rentCents, body?.rentInterval);
+    if (rent === "invalid") return NextResponse.json({ error: "Set a rent between $5 and $10,000, weekly or monthly." }, { status: 400 });
 
     const supabase = getServiceSupabase();
 
@@ -441,6 +456,14 @@ export async function POST(req: Request) {
     if (place) Object.assign(placeUpdate, place);
     const { error: placeError } = await supabase.from("studios").update(placeUpdate).eq("id", studio.id);
     if (placeError) console.warn("Studio address not saved (run 20261104_shop_accounts.sql):", placeError.message);
+
+    // Pay: best effort too (20261202_shop_pay_model.sql).
+    if (commission !== null) await supabase.from("studios").update({ commission_percent: commission }).eq("id", studio.id);
+    const { error: payError } = await supabase
+      .from("studios")
+      .update({ pay_model: payModel, default_rent_cents: rent?.cents ?? null, default_rent_interval: rent?.interval ?? null })
+      .eq("id", studio.id);
+    if (payError) console.warn("Shop pay model not saved (run 20261202_shop_pay_model.sql):", payError.message);
 
     const memberRow = {
       studio_id: studio.id,

@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { getAuthenticatedUser, getServiceSupabase, isSameOriginRequest } from "@/app/lib/serverSupabase";
 import { SLUG_RE, getStudioForUser, parseCommissionPercent, errorMessage, syncStudioMemberPlans } from "@/app/lib/studios";
 import { cleanTrades, parsePlace, setTakesClients } from "@/app/lib/shopAccount";
+import { membersOutsideModel, outsideModelMessage, parsePayModel, parseRent } from "@/app/lib/shopPay";
 
-// PATCH /api/studio/settings { name?, commissionPercent?, place?, trades?, ... }
+// PATCH /api/studio/settings { name?, commissionPercent?, payModel?,
+//   defaultRentCents?, defaultRentInterval?, place?, trades?, ... }
 // Owner only, except { takesClients, myTrades }: an owner or manager saying
 // whether they take clients themselves.
 // The commission is the shop's default cut of each member's bookings; it
@@ -63,6 +65,35 @@ export async function PATCH(req: Request) {
         return NextResponse.json({ error: "Commission must be between 0% and 70%." }, { status: 400 });
       }
       update.commission_percent = parsed;
+    }
+
+    // How the team is paid. Narrowing to one type is refused while a pro is
+    // still on the other, so nobody is left on a pay type the shop dropped.
+    if ("payModel" in (body || {})) {
+      const model = parsePayModel(body.payModel);
+      if (!model) return NextResponse.json({ error: "Pick how your team is paid." }, { status: 400 });
+      if (model !== "hybrid") {
+        const { data: rows, error: rowsError } = await supabase
+          .from("studio_members")
+          .select("role, status, arrangement, profile:profiles!studio_members_profile_id_fkey(full_name)")
+          .eq("studio_id", ctx.studio.id)
+          .eq("status", "active");
+        if (rowsError) return NextResponse.json({ error: rowsError.message }, { status: 500 });
+        const members = (rows || []).map((r) => {
+          const profile = (Array.isArray(r.profile) ? r.profile[0] : r.profile) as { full_name: string | null } | null;
+          return { name: profile?.full_name || null, role: r.role as string, status: r.status as string, arrangement: r.arrangement };
+        });
+        const message = outsideModelMessage(model, membersOutsideModel(model, members));
+        if (message) return NextResponse.json({ error: message }, { status: 409 });
+      }
+      update.pay_model = model;
+    }
+
+    if ("defaultRentCents" in (body || {}) || "defaultRentInterval" in (body || {})) {
+      const rent = parseRent(body.defaultRentCents, body.defaultRentInterval);
+      if (rent === "invalid") return NextResponse.json({ error: "Set a rent between $5 and $10,000, weekly or monthly." }, { status: 400 });
+      update.default_rent_cents = rent?.cents ?? null;
+      update.default_rent_interval = rent?.interval ?? null;
     }
 
     if (typeof body?.slug === "string") {
